@@ -1,6 +1,6 @@
 /* 台股籌碼雷達 Service Worker：讓 App 秒開、離線時仍能打開畫面。
    行情與 AI 請求一律走網路、不快取，確保資料是最新的。 */
-const CACHE = 'chip-radar-v2';
+const CACHE = 'chip-radar-v3';
 const SHELL = ['./index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 const LIB = 'https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js';
 
