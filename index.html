@@ -954,7 +954,7 @@ function computeInterpretation(p) {
     else if (f < 0 && pc5 < 0) { title = '外資也在賣，股價走弱'; body = `近 5 日外資賣超 ${zh(-f)} 張${tTxt}，股價 ${pc5}%，目前沒有主要買盤承接。`; }
     else if (f < 0) { title = '外資在賣，但股價撐住了'; body = `近 5 日外資賣超 ${zh(-f)} 張${tTxt}，股價仍 ${pc5 >= 0 ? '+' : ''}${pc5}%，有其他買盤在撐，要看能不能持續。`; }
     else { title = '外資近 5 日沒有明顯動作'; body = `股價近 5 日 ${pc5 >= 0 ? '+' : ''}${pc5}%${tTxt.replace(/^、/, '，')}。`; }
-    if (margin && margin.marginChange5d > 0 && pc5 < 0) body += `另外融資近 5 日增加 ${zh(margin.marginChange5d)} 張，散戶在接，籌碼比較凌亂。`;
+    if (margin && margin.marginChange5d > 0 && margin.marginChangePct5d >= 1 && pc5 < 0) body += `另外融資近 5 日增加 ${zh(margin.marginChange5d)} 張，散戶在接，籌碼比較凌亂。`;
     points.push({ title, body: body + shTxt });
   }
 
@@ -969,7 +969,7 @@ function computeInterpretation(p) {
     if (pc5 < 0) { verdict = '籌碼還在換手，比較偏空'; tone = 'dn'; }
     else { verdict = '籌碼在換手，股價撐住，偏多看待但要確認'; tone = 'mid'; }
   } else { verdict = '籌碼沒有明確方向'; tone = 'mid'; }
-  const who = f > 0 && t < 0 ? '投信持續賣，外資只是小量接手' : f < 0 && t > 0 ? '外資持續賣，投信在接手' : '';
+  const who = f > 0 && t < 0 ? (f < -t ? '投信持續賣，外資只是小量接手' : (pc5 < 0 ? '外資買得比投信賣得多，但股價還沒止跌' : '外資買得比投信賣得多')) : f < 0 && t > 0 ? '外資持續賣，投信在接手' : '';
   let summary = who ? who + '。' : '';
   if (tone === 'dn' && fundOk) summary += '雖然基本面有支撐，但籌碼還沒穩定下來，';
   else if (tone === 'dn') summary += '籌碼還沒穩定下來，';
@@ -1000,9 +1000,9 @@ function computeInterpretation(p) {
     const [y, m] = revenue.latestMonth.split('/').map(Number);
     const nm = m === 12 ? 1 : m + 1, ny = m === 12 ? y + 1 : y;
     const rm = nm === 12 ? 1 : nm + 1, ry = nm === 12 ? ny + 1 : ny;
-    signals.push({ text: `${nm} 月營收（約 ${ry}/${rm}/10 前公布）能否維持年增 ${revenue.yoy > 0 ? '正成長' : '轉正'}`, note: `上月年增 ${revenue.yoy}%` });
+    signals.push({ text: `${nm} 月營收（約 ${ry}/${rm}/10 前公布）${revenue.yoy > 0 ? '能否維持年增正成長' : '年增能否轉正'}`, note: `上月年增 ${revenue.yoy}%` });
   }
-  if (margin && margin.marginChange5d > 0 && pc5 < 0) signals.push({ text: '融資減少（散戶籌碼沉澱）', note: `近 5 日融資 ${signed(margin.marginChange5d)} 張` });
+  if (margin && margin.marginChange5d > 0 && margin.marginChangePct5d >= 1 && pc5 < 0) signals.push({ text: '融資減少（散戶籌碼沉澱）', note: `近 5 日融資 ${signed(margin.marginChange5d)} 張` });
   signals.sort((a, b) => (b.key ? 1 : 0) - (a.key ? 1 : 0));
 
   return {
