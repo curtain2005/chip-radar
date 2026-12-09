@@ -171,7 +171,7 @@ th:first-child,td:first-child{text-align:left}
       <p class="note" id="pexit" style="margin-top:6px"></p>
     </div>
     <div>
-      <div class="rrl">第一停利盈虧比</div>
+      <div class="rrl">到壓力 1 的盈虧比（參考）</div>
       <div class="rr" id="rr">—</div>
       <div class="rrl" id="rr2"></div>
       <ul class="warn" id="pwarn"></ul>
@@ -183,7 +183,7 @@ th:first-child,td:first-child{text-align:left}
       <button type="button" class="sm" id="planToChart" style="margin-top:12px">在 K 線圖上顯示這個計畫</button>
     </div>
   </div>
-  <p class="note">依支撐壓力與 ATR 自動推算，價格已修整到台股升降單位。台股多一道「籌碼閘門」：外資與三大法人近 5 日都買超才建議進場。3 年（2023/12–2026/12）60 檔台股回測：有閘門時每筆期望值約 +0.2%、沒閘門約 −0.2%，3 年中有 2 年改善；優勢很小，而且遠落後同期買進持有，請把計畫當參考，不是保證獲利的系統。非投資建議。</p>
+  <p class="note">進場依支撐壓力與 ATR 推算；台股多一道「籌碼閘門」（外資與三大法人近 5 日都買超）。出場用移動停損（進場後最高價 − 5 ATR）。5 年（2021/12–2026/12）60 檔台股回測：合計 +69%（年化約 11%），舊的「停利 1 出一半」為 −4%；2022 空頭年 −2.3%（買進持有 −15.8%）。但仍落後同期買進持有（+164%），而且勝率只有約 24%，大多數交易是小賠、靠少數大賺撐起來，要能接受連續停損。回測不代表未來，非投資建議。</p>
 </section>
 
 <style>
@@ -1312,7 +1312,7 @@ function buildPlan(kind, { entry, stop, targets, atr, note }) {
   const rr1 = r2((tp1 - entry) / risk);
   const riskPct = r2((risk / entry) * 100);
   const warnings = [];
-  if (rr1 < 1.5) warnings.push(`第一停利的盈虧比只有 ${rr1}，低於 1.5，報酬不划算。`);
+  if (rr1 < 1) warnings.push(`上方第一個壓力只有 ${rr1} 倍風險的距離，突破前容易遇壓震盪。`);
   if (riskPct > 10) warnings.push(`停損距離達 ${riskPct}%，波動大，部位要縮小。`);
   return {
     kind,
@@ -1423,7 +1423,10 @@ function computeTradePlan(bars, levels, chips, opts = {}) {
     plans: { 拉回買: pullback, 突破買: breakout },
     warnings,
     chipGate,
-    exitPlan: '建議出場：到停利 1 先賣一半，剩下一半把停損移到成本價，目標停利 2（回測比全部在停利 1 出場的期望值高）。',
+    // 出場：吊燈式移動停損（進場後最高價 − 5×ATR14，只升不降；跌破初始停損則先出場）
+    // 回測 2021/12–2026/12、60 檔台股、含籌碼閘門與交易成本：5 年 +69%（年化 11%），舊的「停利 1 出一半」為 −4%；2022 空頭年 −2.3%（買進持有 −15.8%）。
+    trailing: { atrMult: 5, atr: atr ? r2(atr) : null, distance: atr ? r2(atr * 5) : null, rule: '進場後最高價 − 5 × ATR(14)，只上移不下移；未上移前以初始停損為準' },
+    exitPlan: `出場用移動停損：進場後追蹤最高價，停損設在「最高價 − 5 個 ATR」${atr ? `（目前 ATR ${r2(atr)}，約 ${r2(atr * 5)} 元）` : ''}，只往上移、不往下移；還沒拉開前以初始停損為準。壓力 1／2 只當參考，不主動停利，讓獲利跟著趨勢跑。`,
     disclaimer: '依技術位置自動推算，非投資建議；進場前請自行確認量價與消息面。',
   };
 }
@@ -1870,7 +1873,7 @@ function drawLines() {
   if (lineMode === 'off') return;
   const pl = curPlan?.plans?.[planKind];
   if (lineMode === 'plan' && pl) {
-    [['tp2', '停利2', 1, 2], ['tp1', '停利1', 2, 0], ['entry', '進場', 2, 0], ['stop', '停損', 2, 0]].forEach(([k, t, w, st]) =>
+    [['tp2', '壓力2', 1, 2], ['tp1', '壓力1', 1, 2], ['entry', '進場', 2, 0], ['stop', '初始停損', 2, 0]].forEach(([k, t, w, st]) =>
       priceLines.push(candle.createPriceLine({ price: pl[k], color: PLAN_COL[k], lineWidth: w, lineStyle: st, axisLabelVisible: true, title: t })));
     return;
   }
@@ -1929,11 +1932,11 @@ function renderPlan() {
   if (!pl) { $('ladder').innerHTML = '<div><i></i><span class="na">這種計畫目前不適用</span><b></b><small></small></div>'; $('rr').textContent = '—'; $('rr2').textContent = ''; }
   else {
     const pct = (v) => (v === pl.entry ? '' : ((v - pl.entry) / pl.entry * 100 > 0 ? '+' : '') + r2p((v - pl.entry) / pl.entry * 100) + '%');
-    $('ladder').innerHTML = [['停利 2', pl.tp2, PLAN_COL.tp2], ['停利 1', pl.tp1, PLAN_COL.tp1], ['進場', pl.entry, PLAN_COL.entry], ['停損', pl.stop, PLAN_COL.stop]]
+    $('ladder').innerHTML = [['壓力 2（參考）', pl.tp2, PLAN_COL.tp2], ['壓力 1（參考）', pl.tp1, PLAN_COL.tp1], ['進場', pl.entry, PLAN_COL.entry], ['初始停損', pl.stop, PLAN_COL.stop]]
       .map(([n, v, c]) => `<div><i style="background:${c}"></i><span>${esc(n)}</span><b>${esc(fmt(v, 2))}</b><small>${esc(pct(v))}</small></div>`).join('');
     $('pnote').textContent = pl.note;
     $('rr').textContent = '1 : ' + pl.rr1;
-    $('rr2').textContent = `第二停利 1 : ${pl.rr2}　每股風險 ${fmt(pl.riskPerShare, 2)} 元（${pl.riskPct}%）`;
+    $('rr2').textContent = `到壓力 2　1 : ${pl.rr2}　每股風險 ${fmt(pl.riskPerShare, 2)} 元（${pl.riskPct}%）`;
   }
   const w = [...(pl?.warnings || []), ...p.warnings];
   if (p.recommended !== planKind && p.recommended) w.unshift(`系統建議的是「${p.recommended}」，你目前看的是「${planKind}」。`);
@@ -2453,7 +2456,7 @@ const SYS = `你是「台股籌碼與技術面分析師」。只能根據使用�
 ### 2. 籌碼與數據彙整
 代號名稱與產業；三大法人拆分外資／投信／自營商（近5日）；融資（含散戶動向解讀）；借券（含與法人買賣的籌碼強度比較）；PE／PB／EPS。
 ### 3. 為什麼選它？（或為什麼先不選）
-【籌碼格局】＋【題材與技術觀點】，技術觀點引用提供的支撐壓力價位，並寫出觀點失效價位；若有 tradePlan，引用其中建議計畫的進場、停損、停利與盈虧比並評論是否合理；若 chipGate.ok 為 false，說明「外資與三大法人沒有同時買超，籌碼閘門未通過（回測驗證），建議觀望」；並轉述 exitPlan。
+【籌碼格局】＋【題材與技術觀點】，技術觀點引用提供的支撐壓力價位，並寫出觀點失效價位；若有 tradePlan，引用其中建議計畫的進場、初始停損，壓力 1／2 只當參考（不是停利點），評論是否合理；若 chipGate.ok 為 false，說明「外資與三大法人沒有同時買超，籌碼閘門未通過（回測驗證），建議觀望」；並轉述 exitPlan。
 最後一行提醒：以上為規則化分析，不構成投資建議。`;
 async function callAi(user, sys = last?.market === 'US' ? SYS_US : SYS, maxTok = 4000) {
   const p = prov.value, k = key.value.trim(), m = model.value.trim() || DEF_MODEL[p];
