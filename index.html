@@ -183,7 +183,7 @@ th:first-child,td:first-child{text-align:left}
       <button type="button" class="sm" id="planToChart" style="margin-top:12px">在 K 線圖上顯示這個計畫</button>
     </div>
   </div>
-  <p class="note">依支撐壓力與 ATR 自動推算，價格已修整到台股升降單位。台股多一道「籌碼閘門」：外資與三大法人近 5 日都買超才建議進場（2025/12–2026/12、20 檔台股回測：通過時勝率約 51%、每筆期望值約 +0.7%，上下半年都穩定；未通過時期望值為負）。回測不代表未來，非投資建議。</p>
+  <p class="note">依支撐壓力與 ATR 自動推算，價格已修整到台股升降單位。台股多一道「籌碼閘門」：外資與三大法人近 5 日都買超才建議進場。3 年（2023/12–2026/12）60 檔台股回測：有閘門時每筆期望值約 +0.2%、沒閘門約 −0.2%，3 年中有 2 年改善；優勢很小，而且遠落後同期買進持有，請把計畫當參考，不是保證獲利的系統。非投資建議。</p>
 </section>
 
 <style>
@@ -1394,7 +1394,7 @@ function computeTradePlan(bars, levels, chips, opts = {}) {
     reason = '找不到明確的支撐或壓力，暫無計畫。';
   }
   // 籌碼閘門（回測驗證）：台股只在「外資＋三大法人近 5 日都買超」時才建議進場。
-  // 2025/12–2026/12、20 檔台股回測：符合時勝率約 51%、每筆期望值為正，且上下半年都穩定；不符合時期望值為負。
+  // 回測（2023/12–2026/12、60 檔台股、分批出場、含交易成本）：有閘門每筆期望值約 +0.18%，無閘門約 −0.22%；3 年中 2 年改善。優勢小，僅作輔助。
   const technicalPick = pick;
   let chipGate = null;
   const ck = chips?.checklist;
@@ -1937,7 +1937,7 @@ function renderPlan() {
   }
   const w = [...(pl?.warnings || []), ...p.warnings];
   if (p.recommended !== planKind && p.recommended) w.unshift(`系統建議的是「${p.recommended}」，你目前看的是「${planKind}」。`);
-  if (!p.recommended) w.unshift(p.chipGate && !p.chipGate.ok && p.technicalPick ? '籌碼閘門未通過（外資與三大法人近 5 日沒有同時買超）。回測顯示這種情況進場期望值為負，以下計畫等籌碼轉強再參考。' : '目前趨勢不建議進場，以下計畫僅供條件成立時參考。');
+  if (!p.recommended) w.unshift(p.chipGate && !p.chipGate.ok && p.technicalPick ? '籌碼閘門未通過（外資與三大法人近 5 日沒有同時買超）。回測中這種情況進場的表現較差，以下計畫等籌碼轉強再參考。' : '目前趨勢不建議進場，以下計畫僅供條件成立時參考。');
   $('pwarn').innerHTML = w.map((x) => `<li>${esc(x)}</li>`).join('');
   renderSize(); drawLines();
 }
