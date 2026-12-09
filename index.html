@@ -173,6 +173,31 @@ th:first-child,td:first-child{text-align:left}
 .yb{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}
 .yb div{background:var(--bg);border-radius:10px;padding:8px;text-align:center}.yb span{display:block;font-size:12px;color:var(--mute)}.yb b{font:700 17px "Space Grotesk",sans-serif}
 </style>
+<style>
+.ip ol{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:14px}
+.ip ol li h3{font:700 17px/1.45 "Noto Sans TC",sans-serif;margin:0 0 4px}
+.ip ol li h3 b{font-family:"Space Grotesk",sans-serif;margin-right:6px}
+.ip ol li p{margin:0;line-height:1.7;font-size:15px}
+.ip .pt{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}
+.ip .pt th,.ip .pt td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right}
+.ip .pt th:first-child,.ip .pt td:first-child{text-align:left}
+.ip .pt th{color:var(--mute);font-weight:500}.ip .pt tr.me td{font-weight:700}
+.ip .pt .u{color:var(--up)}.ip .pt .d{color:var(--dn)}
+.ip .vd{margin:16px 0 0;padding:12px 14px;border-radius:12px;background:var(--card);line-height:1.7;font-size:15px}
+.ip .vd b{font-weight:700}.ip .vd b.up{color:var(--up)}.ip .vd b.dn{color:var(--dn)}
+.ip h4{font:700 16px "Noto Sans TC",sans-serif;margin:18px 0 6px}
+.ip ul.sg{margin:0;padding-left:20px;line-height:1.75;font-size:15px}
+.ip ul.sg small{color:var(--mute);margin-left:6px}
+.ip ul.sg .k{font-size:12px;border:1px solid var(--up);color:var(--up);border-radius:6px;padding:0 5px;margin-left:6px}
+</style>
+<section class="band ip" id="ipSec" hidden>
+  <h2>籌碼解讀 <span class="chip" id="ipAsOf"></span></h2>
+  <ol id="ipPts"></ol>
+  <div class="vd" id="ipVd"></div>
+  <h4>接下來要看的訊號</h4>
+  <ul class="sg" id="ipSg"></ul>
+  <p class="note" id="ipNote"></p>
+</section>
 <section class="band" id="ltSec" hidden>
   <h2>長線評分</h2>
   <div class="ltg">
@@ -767,6 +792,228 @@ function computeSmcStructure(bars) {
   };
 }
 
+const { findPeers, instDays, flowSummary, shareSummary, computeInterpretation } = (() => {
+// 籌碼解讀：把法人、族群、基本面、股價走勢整理成「怎麼解讀」＋「接下來要看的訊號」
+// 純規則判斷，不含新聞面（新聞交給 AI 分析）
+
+/** 自建族群清單：FinMind 產業分類太粗（電子零組件業 263 檔），所以用常見題材族群比較 */
+const THEMES = [
+  ['ABF 載板', [['3037', '欣興'], ['8046', '南電'], ['3189', '景碩'], ['4958', '臻鼎-KY']]],
+  ['晶圓代工', [['2330', '台積電'], ['2303', '聯電'], ['5347', '世界'], ['6770', '力積電']]],
+  ['IC 設計', [['2454', '聯發科'], ['3034', '聯詠'], ['2379', '瑞昱'], ['3035', '智原']]],
+  ['ASIC／矽智財', [['3443', '創意'], ['3661', '世芯-KY'], ['3035', '智原'], ['3529', '力旺']]],
+  ['封裝測試', [['3711', '日月光投控'], ['2449', '京元電子'], ['6239', '力成'], ['6147', '頎邦']]],
+  ['記憶體', [['2408', '南亞科'], ['2344', '華邦電'], ['8299', '群聯'], ['3260', '威剛']]],
+  ['AI 伺服器代工', [['2317', '鴻海'], ['2382', '廣達'], ['3231', '緯創'], ['6669', '緯穎'], ['2356', '英業達']]],
+  ['散熱', [['3017', '奇鋐'], ['3324', '雙鴻'], ['2421', '建準'], ['3653', '健策']]],
+  ['PCB／銅箔基板', [['2383', '台光電'], ['6274', '台燿'], ['2368', '金像電'], ['3044', '健鼎'], ['6213', '聯茂']]],
+  ['網通', [['2345', '智邦'], ['3596', '智易'], ['6285', '啟碁'], ['5388', '中磊']]],
+  ['光通訊', [['3081', '聯亞'], ['4979', '華星光'], ['3363', '上詮'], ['3450', '聯鈞']]],
+  ['機殼／滑軌', [['2059', '川湖'], ['8210', '勤誠'], ['3013', '晟銘電']]],
+  ['電源', [['2308', '台達電'], ['2301', '光寶科'], ['6409', '旭隼']]],
+  ['被動元件', [['2327', '國巨'], ['2492', '華新科'], ['3026', '禾伸堂']]],
+  ['半導體設備', [['3131', '弘塑'], ['6187', '萬潤'], ['3583', '辛耘'], ['2404', '漢唐']]],
+  ['光學／蘋果供應鏈', [['3008', '大立光'], ['2474', '可成'], ['4938', '和碩']]],
+  ['面板', [['2409', '友達'], ['3481', '群創']]],
+  ['重電', [['1503', '士電'], ['1513', '中興電'], ['1519', '華城'], ['1504', '東元']]],
+  ['金控', [['2881', '富邦金'], ['2882', '國泰金'], ['2891', '中信金'], ['2886', '兆豐金'], ['2884', '玉山金'], ['2892', '第一金'], ['2880', '華南金'], ['2885', '元大金']]],
+  ['電信', [['2412', '中華電'], ['3045', '台灣大'], ['4904', '遠傳']]],
+  ['貨櫃航運', [['2603', '長榮'], ['2609', '陽明'], ['2615', '萬海']]],
+  ['鋼鐵', [['2002', '中鋼'], ['2027', '大成鋼'], ['2014', '中鴻']]],
+  ['塑化', [['1301', '台塑'], ['1303', '南亞'], ['1326', '台化'], ['6505', '台塑化']]],
+  ['水泥', [['1101', '台泥'], ['1102', '亞泥']]],
+];
+
+/** 找這檔所屬族群，回傳族群名與最多 4 檔同業 */
+function findPeers(id) {
+  const t = THEMES.find(([, list]) => list.some(([s]) => s === id));
+  if (!t) return null;
+  const [theme, list] = t;
+  return { theme, peers: list.filter(([s]) => s !== id).slice(0, 4).map(([id2, name]) => ({ id: id2, name })) };
+}
+
+/** 法人逐日資料 → 依日期彙總（張） */
+function instDays(rows) {
+  const byDate = new Map();
+  for (const r of rows || []) {
+    const net = ((Number(r.buy) || 0) - (Number(r.sell) || 0)) / 1000;
+    const d = byDate.get(r.date) || { date: r.date, foreign: 0, trust: 0, dealer: 0 };
+    const n = String(r.name || '');
+    if (n.startsWith('Foreign')) d.foreign += net;
+    else if (n === 'Investment_Trust') d.trust += net;
+    else if (n.startsWith('Dealer')) d.dealer += net;
+    byDate.set(r.date, d);
+  }
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+const sumBy = (arr, k) => arr.reduce((a, d) => a + (d[k] || 0), 0);
+const streak = (days, k, sign) => { let n = 0; for (let i = days.length - 1; i >= 0 && Math.sign(days[i][k]) === sign; i--) n++; return n; };
+const zh = (n) => Math.round(n).toLocaleString('en-US');
+const signed = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + zh(Math.abs(n));
+const mdOf = (t) => { const d = new Date(t * 1000); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`; };
+
+/** 一檔的近 5 日法人摘要 */
+function flowSummary(days) {
+  const d5 = days.slice(-5);
+  return {
+    foreign5: Math.round(sumBy(d5, 'foreign')), trust5: Math.round(sumBy(d5, 'trust')),
+    trustSellDays: d5.filter((d) => d.trust < 0).length, foreignBuyDays: d5.filter((d) => d.foreign > 0).length,
+    trustSellStreak: streak(days, 'trust', -1), trustBuyStreak: streak(days, 'trust', 1),
+    foreignBuyStreak: streak(days, 'foreign', 1), foreignSellStreak: streak(days, 'foreign', -1),
+    avgTrustSell: d5.filter((d) => d.trust < 0).length ? sumBy(d5.filter((d) => d.trust < 0), 'trust') / d5.filter((d) => d.trust < 0).length : 0,
+  };
+}
+
+/** 外資持股比例（TaiwanStockShareholding）摘要 */
+function shareSummary(rows) {
+  const r = [...(rows || [])].sort((a, b) => a.date.localeCompare(b.date)).filter((x) => Number(x.ForeignInvestmentSharesRatio) >= 0);
+  if (r.length < 2) return null;
+  const now = Number(r.at(-1).ForeignInvestmentSharesRatio);
+  const base = Number(r[Math.max(0, r.length - 21)].ForeignInvestmentSharesRatio);
+  const b5 = Number(r[Math.max(0, r.length - 6)].ForeignInvestmentSharesRatio);
+  return { date: r.at(-1).date, ratio: now, chg20: Math.round((now - base) * 100) / 100, chg5: Math.round((now - b5) * 100) / 100, days: Math.min(20, r.length - 1) };
+}
+
+/**
+ * 主函式
+ * @param {object} p { id, name, days(法人逐日), revenue, margin, bars, peers:[{id,name,...flowSummary}], theme, share, now }
+ */
+function computeInterpretation(p) {
+  const { id, name = id, days = [], revenue, margin, bars = [], peers = [], theme, share } = p;
+  if (days.length < 5 || bars.length < 20) return null;
+  const now = p.now || new Date();
+  const me = flowSummary(days);
+  const close = bars.at(-1).close;
+  const c5 = bars.at(-6)?.close;
+  const pc5 = c5 ? Math.round(((close - c5) / c5) * 1000) / 10 : 0;
+  const points = [];
+  const signals = [];
+
+  // ---- 1. 族群：是只針對這檔，還是整個族群 ----
+  if (theme && peers.length) {
+    const group = [{ id, name, ...me }, ...peers.filter((x) => x.foreign5 != null)];
+    const n = group.length;
+    const tSell = group.filter((g) => g.trust5 < 0), tBuy = group.filter((g) => g.trust5 > 0);
+    const fBuy = group.filter((g) => g.foreign5 > 0), fSell = group.filter((g) => g.foreign5 < 0);
+    const names = (arr) => arr.map((g) => g.name).join('、');
+    const both = group.filter((g) => g.trust5 < 0 && g.foreign5 > 0);
+    const dec = now.getMonth() === 11;
+    let title, body;
+    if (me.trust5 < 0 && tSell.length >= Math.ceil(n * 0.6)) {
+      title = `投信賣的不只${name}，是整個${theme}族群`;
+      body = `近 5 個交易日，${names(tSell)} ${tSell.length === n ? '全部' : `${tSell.length}/${n} 檔`}都是投信賣超${both.length >= 2 ? `，其中 ${names(both)} 同時是外資買超` : ''}。比較像投信在降低整個族群的部位，不是只針對這檔。`;
+      if (dec) body += '加上現在是 12 月，年底作帳後的結帳賣壓也要考慮進去。';
+    } else if (me.trust5 < 0 && tSell.length <= 1) {
+      title = `投信主要是針對${name}在賣`;
+      body = `族群裡只有這檔被投信賣超（${names(tBuy) || '其他檔'}沒有同步賣）。要留意是否有個別利空，或投信對這檔的看法改變了。`;
+    } else if (me.trust5 > 0 && tBuy.length >= Math.ceil(n * 0.6)) {
+      title = `投信在加碼整個${theme}族群`;
+      body = `近 5 個交易日 ${names(tBuy)} 都是投信買超，資金是流向整個題材，不是單一檔。${dec ? '12 月也要留意投信年底作帳行情結束後的反向賣壓。' : ''}`;
+    } else if (me.foreign5 < 0 && fSell.length >= Math.ceil(n * 0.6)) {
+      title = `外資在賣整個${theme}族群`;
+      body = `近 5 個交易日 ${names(fSell)} 都是外資賣超，屬於族群性的資金撤出。`;
+    } else if (me.foreign5 > 0 && fBuy.length >= Math.ceil(n * 0.6)) {
+      title = `外資在買整個${theme}族群`;
+      body = `近 5 個交易日 ${names(fBuy)} 都是外資買超，資金流向整個題材。`;
+    } else {
+      title = `${theme}族群法人方向分歧`;
+      body = `近 5 個交易日投信買 ${tBuy.length} 檔、賣 ${tSell.length} 檔；外資買 ${fBuy.length} 檔、賣 ${fSell.length} 檔。族群沒有一致方向，比較要看個股本身。`;
+    }
+    points.push({ title, body, table: group.map((g) => ({ name: g.name, id: g.id, foreign5: g.foreign5, trust5: g.trust5, self: g.id === id })) });
+  }
+
+  // ---- 2. 基本面 ----
+  let fundOk = null;
+  if (revenue && revenue.yoy != null) {
+    const mx = Math.max(...revenue.months.map((m) => m.revenue));
+    const high12 = revenue.revenue億 >= mx;
+    const [, mo] = revenue.latestMonth.split('/');
+    const desc = `${Number(mo)} 月營收年增 ${revenue.yoy}%${high12 ? '，近 12 個月新高' : ''}；近 3 個月平均年增 ${revenue.avg3Yoy ?? '—'}%${revenue.trend ? `（${revenue.trend}）` : ''}。`;
+    const sellers = me.trust5 < 0 || me.foreign5 < 0;
+    if (revenue.yoy > 0 && (revenue.avg3Yoy ?? 0) > 0) {
+      fundOk = true;
+      points.push({ title: '基本面沒有壞', body: desc + (sellers ? '法人賣超比較像是獲利了結、調整部位，不像是看壞公司。' : '營收仍在成長，是股價的支撐。') });
+    } else if (revenue.yoy < 0 && (revenue.avg3Yoy ?? 0) < 0) {
+      fundOk = false;
+      points.push({ title: '基本面在轉弱', body: desc + (sellers ? '法人賣超可能反映營運轉差，不只是短線調節。' : '營收衰退中，法人買超要小心是短線操作。') });
+    } else {
+      fundOk = null;
+      points.push({ title: '基本面好壞參半', body: desc + '單月和近 3 個月方向不一致，等下一次營收確認。' });
+    }
+  }
+
+  // ---- 3. 外資承接力道 ----
+  {
+    const f = me.foreign5, t = me.trust5;
+    const tTxt = t < 0 ? `、投信賣超 ${zh(-t)} 張` : t > 0 ? `、投信也買超 ${zh(t)} 張` : '';
+    const shTxt = share ? `外資持股比例 ${share.ratio}%，近 ${share.days} 個交易日 ${share.chg20 >= 0 ? '+' : ''}${share.chg20} 個百分點。` : '';
+    let title, body;
+    if (f > 0 && pc5 < 0) { title = '但外資接手的力道不夠'; body = `近 5 日外資買超 ${zh(f)} 張${tTxt}，股價卻還跌 ${Math.abs(pc5)}%，代表賣壓比承接大。`; }
+    else if (f > 0) { title = '外資有在承接，股價也跟上'; body = `近 5 日外資買超 ${zh(f)} 張${tTxt}，股價 ${pc5 >= 0 ? '+' : ''}${pc5}%，買盤有推動股價。`; }
+    else if (f < 0 && pc5 < 0) { title = '外資也在賣，股價走弱'; body = `近 5 日外資賣超 ${zh(-f)} 張${tTxt}，股價 ${pc5}%，目前沒有主要買盤承接。`; }
+    else if (f < 0) { title = '外資在賣，但股價撐住了'; body = `近 5 日外資賣超 ${zh(-f)} 張${tTxt}，股價仍 ${pc5 >= 0 ? '+' : ''}${pc5}%，有其他買盤在撐，要看能不能持續。`; }
+    else { title = '外資近 5 日沒有明顯動作'; body = `股價近 5 日 ${pc5 >= 0 ? '+' : ''}${pc5}%${tTxt.replace(/^、/, '，')}。`; }
+    if (margin && margin.marginChange5d > 0 && pc5 < 0) body += `另外融資近 5 日增加 ${zh(margin.marginChange5d)} 張，散戶在接，籌碼比較凌亂。`;
+    points.push({ title, body: body + shTxt });
+  }
+
+  // ---- 結論 ----
+  const f = me.foreign5, t = me.trust5;
+  let verdict, tone;
+  if (f > 0 && t > 0) {
+    if (pc5 >= 0) { verdict = '籌碼偏多：外資、投信同步買進，股價也有反應'; tone = 'up'; }
+    else { verdict = '法人在買，但股價還沒反應'; tone = 'mid'; }
+  } else if (f < 0 && t < 0) { verdict = '籌碼偏空：外資、投信都在賣'; tone = 'dn'; }
+  else if (f * t < 0) {
+    if (pc5 < 0) { verdict = '籌碼還在換手，比較偏空'; tone = 'dn'; }
+    else { verdict = '籌碼在換手，股價撐住，偏多看待但要確認'; tone = 'mid'; }
+  } else { verdict = '籌碼沒有明確方向'; tone = 'mid'; }
+  const who = f > 0 && t < 0 ? '投信持續賣，外資只是小量接手' : f < 0 && t > 0 ? '外資持續賣，投信在接手' : '';
+  let summary = who ? who + '。' : '';
+  if (tone === 'dn' && fundOk) summary += '雖然基本面有支撐，但籌碼還沒穩定下來，';
+  else if (tone === 'dn') summary += '籌碼還沒穩定下來，';
+  if (f > 0 && pc5 < 0) summary += '現在不適合因為「外資買超」就判斷是底部。';
+  else if (tone === 'up' && fundOk === false) summary += '但營收在衰退，要提防法人短線操作。';
+  else if (tone === 'up') summary += '量價與籌碼配合，可以搭配下方交易計畫找進場點。';
+  else if (tone === 'dn') summary += '先等籌碼止穩再考慮。';
+  else summary += '等方向更明確再行動。';
+
+  // ---- 接下來要看的訊號 ----
+  if (t < 0) {
+    const lim = Math.max(100, Math.round((Math.abs(me.avgTrustSell) * 0.2) / 100) * 100);
+    signals.push({ text: `投信不再連續賣超，或賣超降到 ${zh(lim)} 張以內`, note: `目前已連續賣超 ${me.trustSellStreak} 天`, key: Math.abs(t) >= Math.abs(f) });
+  } else if (t > 0) signals.push({ text: '投信買超能否延續（連買天數增加）', note: `目前連續買超 ${me.trustBuyStreak} 天` });
+  if (f > 0) signals.push({ text: '外資持股比例繼續上升，而且買超變成連續、量變大', note: `目前連續買超 ${me.foreignBuyStreak} 天${share ? `，持股 ${share.ratio}%` : ''}`, key: t >= 0 && pc5 < 0 });
+  else if (f < 0) signals.push({ text: '外資賣超收斂，或轉為買超', note: `目前連續賣超 ${me.foreignSellStreak} 天${share ? `，持股 ${share.ratio}%` : ''}`, key: t >= 0 });
+  {
+    const last10 = bars.slice(-10), last20 = bars.slice(-20);
+    const low = last20.reduce((a, b) => (b.low < a.low ? b : a));
+    const hiBar = last10.reduce((a, b) => (b.close > a.close ? b : a));
+    const ma20 = last20.reduce((a, b) => a + b.close, 0) / last20.length;
+    const tick = (x) => (x >= 1000 ? Math.round(x / 5) * 5 : x >= 100 ? Math.round(x * 2) / 2 : Math.round(x * 100) / 100);
+    if (close < hiBar.close * 0.97) signals.push({ text: `股價跌到前低 ${tick(low.low)} 不再破底，並站回 ${tick(hiBar.close)} 左右（${mdOf(hiBar.time)} 的收盤價）`, note: `目前 ${close}` });
+    else if (close >= ma20) signals.push({ text: `守住月線 ${tick(ma20)}，不跌破近 20 日低點 ${tick(low.low)}`, note: `目前 ${close}` });
+    else signals.push({ text: `站回月線 ${tick(ma20)}`, note: `目前 ${close}，近 20 日低點 ${tick(low.low)}` });
+  }
+  if (revenue?.latestMonth) {
+    const [y, m] = revenue.latestMonth.split('/').map(Number);
+    const nm = m === 12 ? 1 : m + 1, ny = m === 12 ? y + 1 : y;
+    const rm = nm === 12 ? 1 : nm + 1, ry = nm === 12 ? ny + 1 : ny;
+    signals.push({ text: `${nm} 月營收（約 ${ry}/${rm}/10 前公布）能否維持年增 ${revenue.yoy > 0 ? '正成長' : '轉正'}`, note: `上月年增 ${revenue.yoy}%` });
+  }
+  if (margin && margin.marginChange5d > 0 && pc5 < 0) signals.push({ text: '融資減少（散戶籌碼沉澱）', note: `近 5 日融資 ${signed(margin.marginChange5d)} 張` });
+  signals.sort((a, b) => (b.key ? 1 : 0) - (a.key ? 1 : 0));
+
+  return {
+    asOf: days.at(-1).date, theme: theme || null, priceChange5d: pc5,
+    points, verdict, tone, summary, signals,
+    note: (theme ? `族群比較用自建清單（${theme}），` : '這檔不在自建族群清單內，所以沒有比較族群；') + '新聞面（訂單、產品、法說會）不在這裡，請用下方 AI 分析補充。',
+  };
+}
+
+return { findPeers, instDays, flowSummary, shareSummary, computeInterpretation };
+})();
 const { computeYieldBand, computeLongTerm } = (() => {
 /**
  * 長線評分（ChartPilot TW）：成長型與穩健型，各自 7 項檢核。
@@ -867,6 +1114,7 @@ return { computeYieldBand, computeLongTerm };
  * 在本機抓取三大法人、融資券、借券、本益比/淨值比、EPS，並依 8 大籌碼與題材指標 + A/B/C 加分表評分。
  * 所有運算在瀏覽器本機完成；FinMind Token 只存在 chrome.storage.local。
  */
+
 
 
 
@@ -1369,6 +1617,22 @@ async function fetchTwChips(symbol, bars, opts = {}) {
     series: opts.series ? { ...buildSeries(instRows, marginRows), riverPE: peBand?.series, riverPB: pbBand?.series } : undefined,
   };
   result.longTerm = computeLongTerm(result, bars);
+  if (opts.interpret) {
+    try {
+      const pg = findPeers(stockId);
+      const startPeer = isoDate(new Date(now.getTime() - 20 * 86400000));
+      const startShare = isoDate(new Date(now.getTime() - 40 * 86400000));
+      const [shareRows, ...peerRows] = await Promise.all([
+        fetchDataset('TaiwanStockShareholding', stockId, startShare, token).catch(() => []),
+        ...(pg ? pg.peers.map((x) => fetchDataset('TaiwanStockInstitutionalInvestorsBuySell', x.id, startPeer, token).catch(() => null)) : []),
+      ]);
+      const peers = pg ? pg.peers.map((x, i) => (peerRows[i] && peerRows[i].length ? { ...x, ...flowSummary(instDays(peerRows[i])) } : null)).filter(Boolean) : [];
+      result.interpretation = computeInterpretation({
+        id: stockId, name: result.name || stockId, days: instDays(instRows), revenue, margin, bars,
+        theme: pg && peers.length ? pg.theme : null, peers, share: shareSummary(shareRows),
+      });
+    } catch (e) { result.interpretation = null; }
+  }
   return result;
 }
 
@@ -2325,6 +2589,16 @@ function renderScore(r) {
     return `<li><span class="m ${cls}">${esc(m)}</span><span><span class="t">${esc(c.指標)}</span><br><span class="e">${esc(c.依據)}</span></span></li>`;
   }).join('');
 }
+function renderIp(c) {
+  const ip = c?.interpretation; $('ipSec').hidden = !ip;
+  if (!ip) return;
+  $('ipAsOf').textContent = '資料日 ' + ip.asOf;
+  const n = (x) => `<td class="${x > 0 ? 'u' : x < 0 ? 'd' : ''}">${x > 0 ? '+' : ''}${esc(Math.round(x).toLocaleString('en-US'))}</td>`;
+  $('ipPts').innerHTML = ip.points.map((p, i) => `<li><h3><b>${i + 1}.</b>${esc(p.title)}</h3><p>${esc(p.body)}</p>${p.table ? `<table class="pt"><tr><th>近 5 日（張）</th><th>外資</th><th>投信</th></tr>${p.table.map((r) => `<tr class="${r.self ? 'me' : ''}"><td>${esc(r.name)} <small>${esc(r.id)}</small></td>${n(r.foreign5)}${n(r.trust5)}</tr>`).join('')}</table>` : ''}</li>`).join('');
+  $('ipVd').innerHTML = `<b>結論：</b><b class="${ip.tone}">${esc(ip.verdict)}。</b> ${esc(ip.summary)}`;
+  $('ipSg').innerHTML = ip.signals.map((s) => `<li>${esc(s.text)}${s.key ? '<span class="k">最關鍵</span>' : ''}<small>${esc(s.note || '')}</small></li>`).join('');
+  $('ipNote').textContent = ip.note;
+}
 function renderLT(c) {
   const lt = c?.longTerm; $('ltSec').hidden = !lt;
   if (!lt) return;
@@ -2417,7 +2691,7 @@ function renderData(r, lv) {
 const cache = new Map();
 async function loadStock(id, market = 'TW', detail = true) {
   const hit = cache.get(market + id);
-  if (hit && Date.now() - hit.at < 600000) {
+  if (hit && Date.now() - hit.at < 600000 && !(detail && market === 'TW' && hit.chips.interpretation === undefined)) {
     // 掃描時沒抓財報，點進單檔才補抓
     if (detail && market === 'US' && hit.chips.us && !hit.chips.us.error && hit.chips.usFin === undefined) hit.chips.usFin = await fetchUsFinancials(id, window.__fhKey()).catch(() => null);
     return hit;
@@ -2440,7 +2714,7 @@ async function loadStock(id, market = 'TW', detail = true) {
   }
   const bars = await fetchBars(id);
   if (bars.length < 30) throw new Error(`${id} 查不到足夠的價格資料，請確認代號，或稍後再試（未填 FinMind Token 時查詢次數較少）。`);
-  const chips = await fetchTwChips(id, bars, { series: true });
+  const chips = await fetchTwChips(id, bars, { series: true, interpret: detail });
   if (chips.error) throw new Error(chips.error);
   const rec = { bars, chips, levels: computeKeyLevels(bars), at: Date.now(), market };
   cache.set(market + id, rec);
@@ -2455,7 +2729,7 @@ function applyMarketUi(m) {
   document.querySelector('.legend').innerHTML = us
     ? '<span><i style="background:#2962ff"></i>MA20</span><span><i style="background:#f59e0b"></i>MA60</span><span><i style="background:var(--dn)"></i>支撐</span><span><i style="background:var(--up)"></i>壓力</span><span><i style="background:#94a3b8;height:8px;width:6px"></i>成交量</span>'
     : '<span><i style="background:#2962ff"></i>MA20</span><span><i style="background:#f59e0b"></i>MA60</span><span><i style="background:var(--dn)"></i>支撐</span><span><i style="background:var(--up)"></i>壓力</span><span><i style="background:#e0313b;height:8px;width:6px"></i>法人買超</span><span><i style="background:#00a862;height:8px;width:6px"></i>法人賣超</span><span><i style="background:#8b5cf6"></i>融資餘額</span>';
-  if (us) { riverMode = 'off'; ['scoreSec', 'valSec', 'dataSec', 'ltSec'].forEach((k) => ($(k).hidden = true)); }
+  if (us) { riverMode = 'off'; ['scoreSec', 'valSec', 'dataSec', 'ltSec', 'ipSec'].forEach((k) => ($(k).hidden = true)); }
   $('usSec').hidden = true;
 }
 async function run(code) {
@@ -2481,7 +2755,7 @@ async function run(code) {
     applyMarketUi(market);
     drawChart(bars, levels, chips.series);
     const usOk = market === 'US' && chips.us && !chips.us.error;
-    if (market === 'TW') { renderScore(chips); renderData(chips, levels); renderLT(chips); }
+    if (market === 'TW') { renderScore(chips); renderData(chips, levels); renderIp(chips); renderLT(chips); }
     if (usOk) { renderScore(chips.us); renderUs(chips.us); renderUsFin(chips.usFin); }
     curPlan = computeTradePlan(bars, levels, market === 'TW' ? chips : usOk ? chips.us : null, { market });
     planKind = curPlan.recommended || curPlan.technicalPick || (curPlan.plans?.['拉回買'] ? '拉回買' : '突破買');
