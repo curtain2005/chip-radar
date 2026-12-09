@@ -111,7 +111,7 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--acc);outline-offset
       <div class="s num" id="total"></div>
       <div class="bonus" id="bonus"></div>
     </div>
-    <div><h2>8 大指標核對</h2><ul class="chk" id="chk"></ul></div>
+    <div><h2 id="chkTitle">8 大指標核對</h2><ul class="chk" id="chk"></ul></div>
   </div>
 </section>
 
@@ -213,6 +213,24 @@ th:first-child,td:first-child{text-align:left}
   </div>
 </section>
 
+<style>
+.usg{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;max-width:1240px}
+.stack3{display:flex;height:14px;border-radius:99px;overflow:hidden;margin:8px 0 6px;background:var(--bg)}
+.stack3 i{display:block;height:100%}
+.slab{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);gap:6px;flex-wrap:wrap}
+.nxt{font-size:15px;margin-top:8px}
+</style>
+<section class="band" id="usSec" hidden>
+  <h2>美股籌碼與基本面</h2>
+  <div class="usg">
+    <div class="card"><h3>分析師評等</h3><div id="usRec"></div></div>
+    <div class="card"><h3>內部人動向（MSPR）</h3><div id="usIns"></div></div>
+    <div class="card"><h3>EPS 與預期比較</h3><div id="usEps"></div></div>
+    <div class="card"><h3>基本面</h3><div class="kv num" id="usFund"></div></div>
+  </div>
+  <p class="note">資料來源：Finnhub 免費方案。MSPR（內部人買賣情緒）介於 -100（只賣不買）到 +100（只買不賣）；大型科技股內部人常因薪酬股票例行賣出，偏負值屬常態。</p>
+</section>
+
 <section class="band" id="dataSec" hidden>
   <h2>籌碼與數據彙整</h2>
   <div class="cards">
@@ -292,7 +310,7 @@ details[open] summary::after{content:"－"}
   </div>
   <div class="out" id="aiOut" hidden></div>
   <details id="setBox">
-    <summary>設定 <span class="chip" id="aiChip">AI 未設定</span><span class="chip" id="fmChip">FinMind 免 Token</span></summary>
+    <summary>設定 <span class="chip" id="aiChip">AI 未設定</span><span class="chip" id="fmChip">FinMind 免 Token</span><span class="chip" id="fhChip">美股籌碼未啟用</span></summary>
 
     <div class="grp">
       <h3>AI 供應商 <small>只有用「AI 分析」才需要</small></h3>
@@ -324,7 +342,16 @@ details[open] summary::after{content:"－"}
       <div class="act"><button type="button" class="sm" id="testFm">測試 FinMind</button><span class="res" id="fmRes" role="status"></span></div>
     </div>
 
-    <div class="lock">金鑰只存在這台裝置的瀏覽器，直接連到 Google／Anthropic／OpenAI／FinMind 官方 API，不經過任何中間伺服器。換手機或清除瀏覽器資料後要重新填。</div>
+    <div class="grp">
+      <h3>Finnhub Key <small>美股籌碼評分用，選填</small></h3>
+      <p class="how">填了之後，查美股會多出分析師評等、內部人買賣、EPS 驚喜、本益比等評分。到 <a href="https://finnhub.io/dashboard" target="_blank" rel="noopener">Finnhub 後台</a> 複製「API Key」（約 40 字英數字）。免費方案限個人使用。</p>
+      <label class="fld" for="fhk">API Key
+        <span class="row"><input id="fhk" type="password" autocomplete="off" spellcheck="false" placeholder="留空 = 美股只看技術面"><button type="button" class="sm" id="eye3">顯示</button></span>
+      </label>
+      <div class="act"><button type="button" class="sm" id="testFh">測試 Finnhub</button><span class="res" id="fhRes" role="status"></span></div>
+    </div>
+
+    <div class="lock">金鑰只存在這台裝置的瀏覽器，直接連到 Google／Anthropic／OpenAI／FinMind／Finnhub 官方 API，不經過任何中間伺服器。換手機或清除瀏覽器資料後要重新填。</div>
   </details>
 </section>
 
@@ -1391,6 +1418,138 @@ function positionSize(plan, capital, riskPct, opts = {}) {
   };
 }
 
+const fetchUsChips = (() => {
+/**
+ * 美股籌碼與基本面評分（Finnhub 免費 API）
+ * 對應台股 8 大指標的精神，改用美股可取得的資料：
+ * 分析師評等、內部人買賣（MSPR）、EPS 驚喜、本益比與營收成長、均線乖離。
+ */
+
+const FH = 'https://finnhub.io/api/v1';
+
+async function fh(path, key) {
+  const url = `${FH}${path}${path.includes('?') ? '&' : '?'}token=${encodeURIComponent(key)}`;
+  const r = await fetch(url);
+  if (r.status === 401) throw new Error('Finnhub Key 無效，請到設定確認是否貼對（約 40 字英數字）。');
+  if (r.status === 429) throw new Error('Finnhub 查詢太頻繁（免費版每分鐘 60 次），請稍等一分鐘再試。');
+  if (r.status === 403) throw new Error('這項 Finnhub 資料需要付費方案。');
+  if (!r.ok) throw new Error(`Finnhub HTTP ${r.status}`);
+  return r.json();
+}
+async function fhSafe(path, key, errors) {
+  try { return await fh(path, key); } catch (e) { errors.push(String(e.message || e)); return null; }
+}
+const ymd = (d) => d.toISOString().slice(0, 10);
+const r1 = (x) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 10) / 10);
+const r2 = (x) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 100) / 100);
+
+function summarizeRec(rows) {
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const s = [...rows].sort((a, b) => String(b.period).localeCompare(String(a.period)));
+  const pct = (x) => {
+    const tot = (x.strongBuy || 0) + (x.buy || 0) + (x.hold || 0) + (x.sell || 0) + (x.strongSell || 0);
+    return tot ? { bull: r1((((x.strongBuy || 0) + (x.buy || 0)) / tot) * 100), bear: r1((((x.sell || 0) + (x.strongSell || 0)) / tot) * 100), total: tot } : null;
+  };
+  const now = pct(s[0]);
+  const prev = s[3] ? pct(s[3]) : s.at(-1) ? pct(s.at(-1)) : null;
+  return {
+    period: s[0].period, ...s[0] && { strongBuy: s[0].strongBuy, buy: s[0].buy, hold: s[0].hold, sell: s[0].sell, strongSell: s[0].strongSell },
+    bullPct: now?.bull ?? null, bearPct: now?.bear ?? null, analysts: now?.total ?? 0,
+    bullPct3mAgo: prev?.bull ?? null, change3m: now && prev ? r1(now.bull - prev.bull) : null,
+  };
+}
+
+function summarizeInsider(res) {
+  const d = Array.isArray(res?.data) ? res.data : [];
+  if (!d.length) return null;
+  const s = [...d].sort((a, b) => a.year - b.year || a.month - b.month);
+  const last3 = s.slice(-3);
+  const avg = last3.reduce((a, x) => a + (Number(x.mspr) || 0), 0) / last3.length;
+  const netShares = last3.reduce((a, x) => a + (Number(x.change) || 0), 0);
+  return { months: last3.map((x) => ({ ym: `${x.year}/${String(x.month).padStart(2, '0')}`, mspr: r1(x.mspr), change: x.change })), msprAvg3m: r1(avg), netShares3m: netShares };
+}
+
+function summarizeEarnings(rows) {
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const s = [...rows].sort((a, b) => String(b.period).localeCompare(String(a.period))).slice(0, 4);
+  const q = s.map((x) => ({ period: x.period, actual: x.actual, estimate: x.estimate, surprisePct: r1(x.surprisePercent) }));
+  const beats = q.filter((x) => x.actual != null && x.estimate != null && x.actual > x.estimate).length;
+  return { quarters: q, beats, latestBeat: q[0] ? q[0].actual > q[0].estimate : null };
+}
+
+/** 主入口：bars 用來算 MA20 乖離（與台股相同門檻） */
+async function fetchUsChips(symbol, bars, key) {
+  if (!key) return { error: '尚未設定 Finnhub Key。' };
+  const sym = String(symbol).toUpperCase().replace('-', '.');
+  const errors = [];
+  const today = new Date();
+  const from6m = ymd(new Date(today.getTime() - 200 * 86400000));
+  const to90 = ymd(new Date(today.getTime() + 90 * 86400000));
+  const [rec, ins, earn, met, cal] = await Promise.all([
+    fhSafe(`/stock/recommendation?symbol=${sym}`, key, errors),
+    fhSafe(`/stock/insider-sentiment?symbol=${sym}&from=${from6m}&to=${ymd(today)}`, key, errors),
+    fhSafe(`/stock/earnings?symbol=${sym}`, key, errors),
+    fhSafe(`/stock/metric?symbol=${sym}&metric=all`, key, errors),
+    fhSafe(`/calendar/earnings?symbol=${sym}&from=${ymd(today)}&to=${to90}`, key, errors),
+  ]);
+  if (errors.some((e) => /無效|太頻繁/.test(e))) return { error: errors.find((e) => /無效|太頻繁/.test(e)) };
+
+  const analyst = summarizeRec(rec);
+  const insider = summarizeInsider(ins);
+  const earnings = summarizeEarnings(earn);
+  const m = met?.metric || {};
+  const fundamentals = {
+    peTTM: r1(m.peTTM ?? m.peBasicExclExtraTTM), pb: r2(m.pbQuarterly ?? m.pbAnnual), epsTTM: r2(m.epsTTM ?? m.epsBasicExclExtraItemsTTM),
+    revenueGrowthYoy: r1(m.revenueGrowthTTMYoy), epsGrowthYoy: r1(m.epsGrowthTTMYoy), grossMargin: r1(m.grossMarginTTM), netMargin: r1(m.netProfitMarginTTM),
+    roe: r1(m.roeTTM), beta: r2(m.beta), high52: r2(m['52WeekHigh']), low52: r2(m['52WeekLow']), dividendYield: r2(m.dividendYieldIndicatedAnnual),
+  };
+  const next = (cal?.earningsCalendar || []).filter((x) => x.date >= ymd(today)).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const nextEarnings = next ? { date: next.date, hour: next.hour === 'bmo' ? '盤前' : next.hour === 'amc' ? '盤後' : '', epsEstimate: next.epsEstimate, daysAway: Math.round((Date.parse(next.date) - Date.parse(ymd(today))) / 86400000) } : null;
+
+  // MA20 乖離
+  const closes = (bars || []).map((b) => b.close);
+  const ma20 = closes.length >= 20 ? closes.slice(-20).reduce((a, b) => a + b, 0) / 20 : null;
+  const dev20 = ma20 ? r1(((closes.at(-1) - ma20) / ma20) * 100) : null;
+
+  // ---- 檢核 ----
+  const items = [];
+  const add = (name, pass, ev) => items.push({ 指標: name, 結果: pass === null ? '資料不足' : pass ? '✓' : '✗', 依據: ev });
+  add('分析師多數看多', analyst ? analyst.bullPct >= 60 : null, analyst ? `${analyst.analysts} 位分析師中 ${analyst.bullPct}% 買進、${analyst.bearPct}% 賣出（${analyst.period}）` : '無資料');
+  add('分析師評等沒有轉弱', analyst?.change3m != null ? analyst.change3m >= 0 : null, analyst?.change3m != null ? `看多比例較 3 個月前 ${analyst.change3m >= 0 ? '+' : ''}${analyst.change3m} 個百分點` : '無資料');
+  add('內部人沒有大量賣出', insider ? insider.msprAvg3m > -20 : null, insider ? `近 3 個月 MSPR 平均 ${insider.msprAvg3m}（-100 全賣～+100 全買）` : '無資料（小型股常見）');
+  add('EPS 多數優於預期', earnings ? earnings.beats >= 3 : null, earnings ? `近 ${earnings.quarters.length} 季有 ${earnings.beats} 季優於預期；最新一季驚喜 ${earnings.quarters[0]?.surprisePct ?? '—'}%` : '無資料');
+  add('營收持續成長', fundamentals.revenueGrowthYoy != null ? fundamentals.revenueGrowthYoy > 0 : null, fundamentals.revenueGrowthYoy != null ? `近四季營收年增 ${fundamentals.revenueGrowthYoy}%` : '無資料');
+  const peOk = fundamentals.peTTM != null ? fundamentals.peTTM > 0 && (fundamentals.peTTM < 40 || (fundamentals.revenueGrowthYoy ?? 0) > 25) : null;
+  add('本益比不離譜', peOk, fundamentals.peTTM != null ? `本益比 ${fundamentals.peTTM} 倍（< 40 倍，或營收年增 > 25% 可放寬）` : '無資料（可能虧損）');
+  add('股價離均線不遠', dev20 != null ? Math.abs(dev20) <= 8 : null, dev20 != null ? `MA20 乖離 ${dev20}%（±8% 內算不遠）` : '無資料');
+
+  // ---- 加分表 0–7 ----
+  const A = analyst ? (analyst.bullPct >= 80 ? 3 : analyst.bullPct >= 65 ? 2 : analyst.bullPct >= 50 ? 1 : 0) : 0;
+  const B = insider ? (insider.msprAvg3m > 0 ? 2 : insider.msprAvg3m > -20 ? 1 : 0) : 0;
+  const C = earnings ? (earnings.beats >= 3 && earnings.latestBeat ? 2 : earnings.beats >= 2 ? 1 : 0) : 0;
+  const total = A + B + C;
+  const warnings = [];
+  if (nextEarnings && nextEarnings.daysAway <= 14) warnings.push(`${nextEarnings.date}${nextEarnings.hour} 公布財報（${nextEarnings.daysAway} 天後），財報前後波動大，部位要保守。`);
+  return {
+    market: 'US', symbol: sym,
+    analyst, insider, earnings, fundamentals, nextEarnings,
+    checklist: items,
+    bonusScore: {
+      A_分析師共識: `${A}/3`,
+      B_內部人動向: `${B}/2`,
+      C_財報動能: `${C}/2`,
+      總分: `${total}/7`,
+      籌碼強度: total >= 6 ? '強' : total >= 3 ? '中' : '未通過',
+    },
+    warnings: warnings.length ? warnings : undefined,
+    dataErrors: errors.length ? errors : undefined,
+    source: 'Finnhub（免費方案）',
+  };
+}
+
+return fetchUsChips;
+})();
+
 </script>
 <script>
 {
@@ -1450,6 +1609,31 @@ base.addEventListener('input', () => LS.set('base', base.value.trim()));
 fmtok.addEventListener('input', () => { LS.set('finmind', fmtok.value.trim()); refreshChips(); });
 const eye = (btn, inp) => btn.addEventListener('click', () => { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; btn.textContent = show ? '隱藏' : '顯示'; });
 eye($('eye'), key); eye($('eye2'), fmtok);
+const fhk = $('fhk');
+fhk.value = LS.get('finnhub');
+window.__fhKey = () => fhk.value.trim();
+function fhRefresh() {
+  const v = fhk.value.trim(), el = $('fhRes');
+  chip($('fhChip'), !!v, v ? '美股籌碼已啟用' : '美股籌碼未啟用');
+  if (v && /^eyJ/.test(v)) { el.className = 'res no'; el.textContent = '這看起來是 FinMind 的 Token，不是 Finnhub Key。'; }
+  else if (el.textContent.startsWith('這看起來')) el.textContent = '';
+}
+fhk.addEventListener('input', () => { LS.set('finnhub', fhk.value.trim()); [...cache.keys()].filter((k) => k.startsWith('US')).forEach((k) => cache.delete(k)); fhRefresh(); });
+eye($('eye3'), fhk);
+setTimeout(fhRefresh, 0);
+$('testFh').addEventListener('click', async (e) => {
+  const btn = e.currentTarget, el = $('fhRes'), v = fhk.value.trim();
+  if (!v) { setRes(el, false, '請先貼上 Finnhub API Key。'); return; }
+  btn.disabled = true; el.className = 'res'; el.textContent = '測試中…';
+  try {
+    const r = await fetch('https://finnhub.io/api/v1/stock/recommendation?symbol=AAPL&token=' + encodeURIComponent(v));
+    if (r.status === 401) throw new Error('Key 無效，請確認是從 Finnhub 後台複製的 API Key');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    setRes(el, Array.isArray(j) && j.length > 0, Array.isArray(j) && j.length ? '✓ 連線成功，美股籌碼評分已啟用' : '✗ 沒有回傳資料');
+  } catch (err) { setRes(el, false, '✗ ' + (err.message || err)); }
+  finally { btn.disabled = false; }
+});
 base.value = LS.get('base', 'https://api.openai.com/v1');
 fmtok.value = LS.get('finmind');
 window.__tokenGetter = () => { const v = fmtok.value.trim(); return /^eyJ/.test(v) ? v : ''; };
@@ -1772,13 +1956,44 @@ function renderScore(r) {
   const rt = $('rating'); rt.textContent = b.籌碼強度;
   rt.style.color = b.籌碼強度 === '強' ? 'var(--up)' : b.籌碼強度 === '中' ? 'var(--ink)' : 'var(--mute)';
   $('total').textContent = '加分總分 ' + b.總分;
-  $('bonus').innerHTML = [['A 投信參與品質', b.A_投信參與品質], ['B 大戶集中度', b.B_大戶集中度.startsWith('不計分') ? '不計分（擴充版限定）' : b.B_大戶集中度.split('（')[0]], ['C 融資減且法人買', b.C_融資減且法人買]]
+  $('chkTitle').textContent = r.market === 'US' ? '美股 7 項檢核' : '8 大指標核對';
+  const rows = r.market === 'US'
+    ? Object.entries(b).filter(([k]) => /^[A-C]_/.test(k)).map(([k, v]) => [k.replace('_', ' '), v])
+    : [['A 投信參與品質', b.A_投信參與品質], ['B 大戶集中度', b.B_大戶集中度.startsWith('不計分') ? '不計分（擴充版限定）' : b.B_大戶集中度.split('（')[0]], ['C 融資減且法人買', b.C_融資減且法人買]];
+  $('bonus').innerHTML = rows
     .map(([k, v]) => `<div><span>${esc(k)}</span><span class="num">${esc(v)}</span></div>`).join('');
   $('chk').innerHTML = r.checklist.map((c) => {
     const cls = c.結果 === '✓' ? 'ok' : c.結果 === '✗' ? 'no' : 'na';
     const m = c.結果 === '資料不足' ? '？' : c.結果;
     return `<li><span class="m ${cls}">${esc(m)}</span><span><span class="t">${esc(c.指標)}</span><br><span class="e">${esc(c.依據)}</span></span></li>`;
   }).join('');
+}
+function renderUs(u) {
+  $('usSec').hidden = false;
+  const kv = (arr) => arr.map(([k, v]) => `<span>${esc(k)}</span><span>${esc(v)}</span>`).join('');
+  const pc = (x) => (x == null ? '—' : (x > 0 ? '+' : '') + x + '%');
+  const a = u.analyst;
+  $('usRec').innerHTML = a ? (() => {
+    const tot = a.analysts || 1, w = (n) => ((n || 0) / tot) * 100;
+    return `<div class="vbig"><b>${esc(a.bullPct)}%</b><span>看多（${esc(a.analysts)} 位）</span></div>
+      <div class="stack3"><i style="width:${w(a.strongBuy)}%;background:#b5121b"></i><i style="width:${w(a.buy)}%;background:#e0313b"></i><i style="width:${w(a.hold)}%;background:#94a3b8"></i><i style="width:${w(a.sell)}%;background:#22c55e"></i><i style="width:${w(a.strongSell)}%;background:#00a862"></i></div>
+      <div class="slab"><span>強力買進 ${esc(a.strongBuy)}</span><span>買進 ${esc(a.buy)}</span><span>持有 ${esc(a.hold)}</span><span>賣出 ${esc((a.sell || 0) + (a.strongSell || 0))}</span></div>
+      <p class="note" style="margin:8px 0 0">較 3 個月前 ${esc(a.change3m == null ? '—' : (a.change3m >= 0 ? '+' : '') + a.change3m + ' 個百分點')}（${esc(a.period)}）</p>`;
+  })() : '<p class="na">無資料</p>';
+  const ins = u.insider;
+  $('usIns').innerHTML = ins ? `<div class="vbig"><b class="${ins.msprAvg3m > 0 ? 'no' : ins.msprAvg3m < -20 ? 'ok' : ''}">${esc(ins.msprAvg3m)}</b><span>近 3 月平均</span></div>
+    <div class="ybars" style="margin-top:10px">${ins.months.map((m) => { const w = Math.min(50, Math.abs(m.mspr || 0) / 2); const st = (m.mspr || 0) >= 0 ? `left:50%;width:${w}%;background:#e0313b` : `right:50%;width:${w}%;background:#00a862`; return `<div><span class="num">${esc(m.ym)}</span><span class="tr"><i style="${st}"></i></span><b class="num">${esc(m.mspr)}</b></div>`; }).join('')}</div>
+    <p class="note" style="margin:8px 0 0">近 3 月內部人淨${ins.netShares3m >= 0 ? '買進' : '賣出'} ${esc(fmt(Math.abs(ins.netShares3m)))} 股</p>` : '<p class="na">無資料（小型股或近期無申報）</p>';
+  const e = u.earnings;
+  $('usEps').innerHTML = e ? `<table class="num"><thead><tr><th>季度</th><th>實際</th><th>預期</th><th>驚喜</th></tr></thead><tbody>${e.quarters.map((q) => `<tr><td>${esc(q.period.slice(0, 7))}</td><td>${esc(q.actual)}</td><td>${esc(q.estimate)}</td><td class="${q.surprisePct > 0 ? 'no' : q.surprisePct < 0 ? 'ok' : ''}">${esc(pc(q.surprisePct))}</td></tr>`).join('')}</tbody></table>
+    ${u.nextEarnings ? `<p class="nxt">下次財報：<b>${esc(u.nextEarnings.date)}</b> ${esc(u.nextEarnings.hour)}（${esc(u.nextEarnings.daysAway)} 天後）${u.nextEarnings.epsEstimate != null ? `，預估 EPS ${esc(u.nextEarnings.epsEstimate)}` : ''}</p>` : ''}` : '<p class="na">無資料</p>';
+  const f = u.fundamentals;
+  $('usFund').innerHTML = kv([
+    ['本益比（TTM）', f.peTTM ?? '—'], ['股價淨值比', f.pb ?? '—'], ['EPS（TTM）', f.epsTTM != null ? '$' + f.epsTTM : '—'],
+    ['營收年增', pc(f.revenueGrowthYoy)], ['EPS 年增', pc(f.epsGrowthYoy)], ['毛利率', f.grossMargin != null ? f.grossMargin + '%' : '—'],
+    ['淨利率', f.netMargin != null ? f.netMargin + '%' : '—'], ['ROE', f.roe != null ? f.roe + '%' : '—'], ['Beta', f.beta ?? '—'],
+    ['52 週區間', f.low52 != null ? `$${f.low52}–$${f.high52}` : '—'], ['殖利率', f.dividendYield != null ? f.dividendYield + '%' : '—'],
+  ]);
 }
 function renderData(r, lv) {
   $('dataSec').hidden = false;
@@ -1819,6 +2034,8 @@ async function loadStock(id, market = 'TW') {
     if (bars.length < 30) throw new Error(`${id} 查不到足夠的美股價格資料，請確認代號（例如 BRK.B 請輸入 BRK.B 或 BRK-B）。`);
     await getUsdTwd();
     const chips = { market: 'US', name: info.stock_name ? info.stock_name.replace(/ (Common Stock|Ordinary Shares|Class [A-C].*)$/i, '') : '', industry: info.Subsector || '', marketCap: Number(info.MarketCap) || null, series: { inst: [], margin: [] } };
+    const fk = window.__fhKey();
+    if (fk) chips.us = await fetchUsChips(id, bars, fk);
     const rec = { bars, chips, levels: computeKeyLevels(bars), at: Date.now(), market };
     cache.set(market + id, rec);
     return rec;
@@ -1841,6 +2058,7 @@ function applyMarketUi(m) {
     ? '<span><i style="background:#2962ff"></i>MA20</span><span><i style="background:#f59e0b"></i>MA60</span><span><i style="background:var(--dn)"></i>支撐</span><span><i style="background:var(--up)"></i>壓力</span><span><i style="background:#94a3b8;height:8px;width:6px"></i>成交量</span>'
     : '<span><i style="background:#2962ff"></i>MA20</span><span><i style="background:#f59e0b"></i>MA60</span><span><i style="background:var(--dn)"></i>支撐</span><span><i style="background:var(--up)"></i>壓力</span><span><i style="background:#e0313b;height:8px;width:6px"></i>法人買超</span><span><i style="background:#00a862;height:8px;width:6px"></i>法人賣超</span><span><i style="background:#8b5cf6"></i>融資餘額</span>';
   if (us) { riverMode = 'off'; ['scoreSec', 'valSec', 'dataSec'].forEach((k) => ($(k).hidden = true)); }
+  $('usSec').hidden = true;
 }
 async function run(code) {
   const pc = parseCode(code);
@@ -1852,15 +2070,20 @@ async function run(code) {
     const { bars, chips, levels } = await loadStock(id, market);
     applyMarketUi(market);
     drawChart(bars, levels, chips.series);
+    const usOk = market === 'US' && chips.us && !chips.us.error;
     if (market === 'TW') { renderScore(chips); renderData(chips, levels); }
-    curPlan = computeTradePlan(bars, levels, market === 'TW' ? chips : null, { market });
+    if (usOk) { renderScore(chips.us); renderUs(chips.us); }
+    curPlan = computeTradePlan(bars, levels, market === 'TW' ? chips : usOk ? chips.us : null, { market });
     planKind = curPlan.recommended || (curPlan.plans?.['拉回買'] ? '拉回買' : '突破買');
     renderPlan();
     const lastDate = new Date(bars.at(-1).time * 1000).toISOString().slice(0, 10);
     $('meta').innerHTML = market === 'US'
       ? `<b>${esc(id.replace('-', '.'))} ${esc(chips.name || '')}</b><span>美股${chips.industry ? '・' + esc(chips.industry) : ''}</span>${chips.marketCap ? `<span>市值 ${esc(fmtCap(chips.marketCap))}</span>` : ''}<span class="num">收盤 $${esc(fmt(bars.at(-1).close, 2))}</span><span class="num">資料日 ${esc(lastDate)}（美東）</span>`
       : `<b>${esc(id)} ${esc(chips.name || '')}</b><span>${esc(chips.industry || '')}</span><span class="num">收盤 ${esc(fmt(bars.at(-1).close, 2))}</span><span class="num">資料日 ${esc(lastDate)}</span>`;
-    st.textContent = market === 'US' ? '美股目前提供技術面（K 線、支撐壓力、交易計畫），沒有籌碼與估值評分。' : [chips.notes?.join(' '), chips.warnings && '部分資料未取得：' + chips.warnings.join('；')].filter(Boolean).join('　');
+    st.textContent = market === 'US'
+      ? (usOk ? [chips.us.warnings?.join(' '), chips.us.dataErrors && '部分美股資料未取得：' + chips.us.dataErrors.join('；')].filter(Boolean).join('　')
+        : chips.us?.error ? 'Finnhub：' + chips.us.error + '（目前只顯示技術面）' : '美股目前只顯示技術面；在最下方「設定」填入 Finnhub Key 即可開啟籌碼評分。')
+      : [chips.notes?.join(' '), chips.warnings && '部分資料未取得：' + chips.warnings.join('；')].filter(Boolean).join('　');
     last = { chips, levels, id, market };
     if (market === 'TW') renderVal(); drawRiver();
     $('askAi').disabled = false; refreshChips();
@@ -1886,6 +2109,12 @@ const parseList = () => {
 function rowOf(id, r) {
   if (r.market === 'US') {
     const tr = trendState(r.bars);
+    const u = r.chips.us;
+    if (u && !u.error) {
+      return { id, us: true, scored: true, name: r.chips.name || '', ind: r.chips.industry || '美股', rating: u.bonusScore.籌碼強度, score: Number(u.bonusScore.總分.split('/')[0]), max: '7', pass: u.checklist.filter((x) => x.結果 === '✓').length,
+        note: [u.analyst ? `分析師 ${u.analyst.bullPct}% 看多` : '', u.insider ? `MSPR ${u.insider.msprAvg3m}` : '', u.earnings ? `EPS ${u.earnings.beats}/${u.earnings.quarters.length} 季優於預期` : ''].filter(Boolean).join('｜'),
+        dev: tr.ma20 ? Math.round(((tr.close - tr.ma20) / tr.ma20) * 1000) / 10 : null, close: r.bars.at(-1).close };
+    }
     return { id, us: true, name: r.chips.name || '', ind: r.chips.industry || '美股', rating: tr.state, score: -1, max: '', pass: -1, dev: tr.ma20 ? Math.round(((tr.close - tr.ma20) / tr.ma20) * 1000) / 10 : null, close: r.bars.at(-1).close };
   }
   const c = r.chips, i = c.institutional?.last5, b = c.bonusScore;
@@ -1905,7 +2134,7 @@ function renderRank() {
     scanRows.map((r) => r.err
       ? `<tr><td class="nm">${esc(r.id)}</td><td colspan="9" class="na" style="text-align:left">${esc(r.err)}</td></tr>`
       : r.us
-      ? `<tr class="pick" data-id="${esc(r.id)}" tabindex="0"><td class="nm">${esc(r.id.replace('-', '.'))} ${esc(r.name)}<small>美股・${esc(r.ind)}</small></td><td><span class="badge b-中">${esc(r.rating)}</span></td><td colspan="6" class="na" style="text-align:left">美股僅技術面（無籌碼評分）</td><td>${r.dev == null ? '—' : esc(r.dev + '%')}</td><td>$${esc(fmt(r.close, 2))}</td></tr>`
+      ? `<tr class="pick" data-id="${esc(r.id)}" tabindex="0"><td class="nm">${esc(r.id.replace('-', '.'))} ${esc(r.name)}<small>美股・${esc(r.ind)}</small></td><td><span class="badge b-${esc(r.scored ? r.rating : '中')}">${esc(r.rating)}</span></td>${r.scored ? `<td>${esc(r.score)}/7</td><td>${esc(r.pass)}/7</td><td colspan="4" class="na" style="text-align:left;white-space:normal">${esc(r.note)}</td>` : '<td colspan="6" class="na" style="text-align:left">美股僅技術面（填 Finnhub Key 可評分）</td>'}<td>${r.dev == null ? '—' : esc(r.dev + '%')}</td><td>$${esc(fmt(r.close, 2))}</td></tr>`
       : `<tr class="pick" data-id="${esc(r.id)}" tabindex="0"><td class="nm">${esc(r.id)} ${esc(r.name)}<small>${esc(r.ind)}</small></td><td><span class="badge b-${esc(r.rating)}">${esc(r.rating)}</span></td><td>${esc(r.score)}/${esc(r.max)}</td><td>${esc(r.pass)}/7</td><td class="${cls(r.f)}">${esc(sgn(r.f))}</td><td class="${cls(r.t)}">${esc(sgn(r.t))}</td><td class="${cls(r.tot)}"><b>${esc(sgn(r.tot))}</b></td><td>${r.mg == null ? '—' : esc((r.mg > 0 ? '+' : '') + r.mg + '%')}</td><td>${r.dev == null ? '—' : esc(r.dev + '%')}</td><td>${esc(fmt(r.close, 2))}</td></tr>`).join('')
   }</tbody>`;
 }
@@ -1942,7 +2171,7 @@ $('scanGo').addEventListener('click', async () => {
 });
 
 /* ---------- AI ---------- */
-const SYS_US = `你是「美股技術面分析師」，服務透過複委託交易美股的台灣投資人。只能根據使用者提供的 JSON（K 線技術數據與交易計畫）判斷，不得自行補數字。這裡沒有籌碼與財報數據，涉及基本面與產業時請明確標示為一般性的質性看法。
+const SYS_US = `你是「美股技術面分析師」，服務透過複委託交易美股的台灣投資人。只能根據使用者提供的 JSON 判斷，不得自行補數字。若有 us 欄位（Finnhub：分析師評等、內部人 MSPR、EPS 驚喜、基本面、7 項檢核與 A/B/C 加分、下次財報日），在第 1 段後加一段「### 籌碼與基本面」逐項說明檢核結果與籌碼強度；沒有 us 欄位時，涉及基本面請明確標示為一般性的質性看法。
 用繁體中文、台灣用語，固定輸出三段：
 ### 1. 趨勢與位置
 趨勢狀態、均線排列、RSI、現價相對支撐壓力的位置（以 ATR 衡量距離）。
