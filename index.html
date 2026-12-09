@@ -55,6 +55,18 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--acc);outline-offset
 .go:disabled{opacity:.5}
 .meta{color:var(--mute);font-size:14px;display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px}
 .meta b{color:var(--ink);font-size:17px}
+.wlrow{margin-top:12px}
+.wlh{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.wlh b{font-size:15px}
+.lnk{background:none;border:0;color:var(--acc);font-size:14px;padding:0;min-height:28px;cursor:pointer}
+.wlist{display:flex;gap:8px;overflow-x:auto;padding:6px 0 4px;scrollbar-width:thin}
+.wlist .wi{position:relative;flex:0 0 auto;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:7px 12px;text-align:left;min-width:96px;cursor:pointer}
+.wlist .wi b{font:700 14px "Space Grotesk",sans-serif}.wlist .wi small{color:var(--mute);margin-left:5px;font-size:12px}
+.wlist .wi .px{display:block;font:600 14px "Space Grotesk",sans-serif;margin-top:2px}
+.wlist .wi .px.u{color:var(--up)}.wlist .wi .px.d{color:var(--dn)}
+.wlist .wi .x{position:absolute;top:-7px;right:-7px;width:22px;height:22px;border-radius:50%;border:0;background:var(--dn);color:#fff;font-size:13px;line-height:22px;padding:0;display:none}
+.wlist.edit .wi .x{display:block}
+.star{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;font-size:13px;padding:2px 10px;cursor:pointer}
+.star.on{border-color:#f59e0b;color:#f59e0b}
 .jump{font-size:14px;color:var(--acc);font-weight:500;text-decoration:none;display:inline-block;margin-top:6px}
 .status{font-size:14px;color:var(--mute);min-height:20px;margin-top:4px}
 .status.err{color:var(--up)}
@@ -68,6 +80,10 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--acc);outline-offset
   </form>
   <div style="flex-basis:100%">
     <div class="meta" id="meta"></div>
+    <div class="wlrow" id="wlRow" hidden>
+      <div class="wlh"><b>觀察名單</b><span class="note" id="wlInfo"></span><button type="button" class="lnk" id="wlEdit">編輯</button><button type="button" class="lnk" id="wlScan">掃描這份名單 ↓</button></div>
+      <div class="wlist" id="wlist"></div>
+    </div>
     <div class="recent" id="recent"></div>
     <a class="jump" href="#scan">觀察名單掃描 ↓</a>
     <div class="status" id="status">輸入代號後按「分析」，資料來自 FinMind（證交所、櫃買中心公開資料）。</div>
@@ -2557,6 +2573,63 @@ function renderRecent() {
 }
 $('recent').addEventListener('click', (e) => { const b = e.target.closest('button[data-id]'); if (b) { $('code').value = b.dataset.id; run(b.dataset.id); } });
 
+/* ---------- 觀察名單（固定、可加入移除） ---------- */
+function watchList() { try { return JSON.parse(LS.get('wlist') || '[]'); } catch { return []; } }
+function saveWatch(list) { LS.set('wlist', JSON.stringify(list)); renderWatch(); drawStar(); }
+const inWatch = (id, market) => watchList().some((x) => x.id === id && x.market === market);
+function toggleWatch() {
+  if (!last) return;
+  const { id, market, chips } = last;
+  const list = watchList();
+  if (inWatch(id, market)) saveWatch(list.filter((x) => !(x.id === id && x.market === market)));
+  else { list.push({ id, market, name: String(market === 'US' ? (US_ZH[id]?.split(' ')[0] || chips.name || '') : chips.name || '').slice(0, 12) }); saveWatch(list); loadQuotes(); }
+}
+function drawStar() {
+  const b = $('starBtn'); if (!b || !last) return;
+  const on = inWatch(last.id, last.market);
+  b.className = 'star' + (on ? ' on' : ''); b.textContent = on ? '★ 已在觀察名單' : '☆ 加入觀察名單';
+}
+const quotes = {};
+function renderWatch() {
+  const list = watchList();
+  $('wlRow').hidden = !list.length;
+  $('wlInfo').textContent = list.length ? `${list.length} 檔` : '';
+  $('wlist').innerHTML = list.map((x) => {
+    const q = quotes[x.market + x.id];
+    const px = q ? `<span class="px ${q.chg > 0 ? 'u' : q.chg < 0 ? 'd' : ''}">${esc(fmt(q.close, 2))} ${q.chg > 0 ? '+' : ''}${esc(q.chg.toFixed(2))}%</span>` : '<span class="px">…</span>';
+    return `<div class="wi" role="button" tabindex="0" data-id="${esc(x.id)}" data-m="${esc(x.market)}"><b>${esc(x.id.replace('-', '.'))}</b><small>${esc(x.name)}</small>${px}<button type="button" class="x" aria-label="移除 ${esc(x.id)}" data-rm="1">✕</button></div>`;
+  }).join('');
+}
+async function loadQuotes() {
+  const list = watchList().filter((x) => !quotes[x.market + x.id]);
+  const tok = window.__tokenGetter();
+  for (let i = 0; i < list.length; i += 4) {
+    await Promise.all(list.slice(i, i + 4).map(async (x) => {
+      try {
+        const us = x.market === 'US';
+        const rows = (await fetchDataset(us ? 'USStockPrice' : 'TaiwanStockPrice', x.id, dstr(14), tok)).filter((r) => Number(us ? r.Close : r.close) > 0);
+        if (rows.length < 2) return;
+        const c = Number(us ? rows.at(-1).Close : rows.at(-1).close), p = Number(us ? rows.at(-2).Close : rows.at(-2).close);
+        quotes[x.market + x.id] = { close: c, chg: ((c - p) / p) * 100 };
+      } catch {}
+    }));
+    renderWatch();
+  }
+}
+$('wlist').addEventListener('click', (e) => {
+  const it = e.target.closest('.wi'); if (!it) return;
+  if (e.target.closest('[data-rm]')) { saveWatch(watchList().filter((x) => !(x.id === it.dataset.id && x.market === it.dataset.m))); return; }
+  if ($('wlist').classList.contains('edit')) return;
+  $('code').value = it.dataset.id; run(it.dataset.id);
+});
+$('wlist').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList.contains('wi')) e.target.click(); });
+$('wlEdit').addEventListener('click', () => { const on = $('wlist').classList.toggle('edit'); $('wlEdit').textContent = on ? '完成' : '編輯'; });
+$('wlScan').addEventListener('click', () => {
+  wl.value = watchList().map((x) => x.id.replace('-', '.')).join(' '); LS.set('watchlist', wl.value);
+  $('scan').scrollIntoView({ behavior: 'smooth' }); $('scanGo').click();
+});
+document.addEventListener('click', (e) => { if (e.target.id === 'starBtn') toggleWatch(); });
+
 /* ---------- 搜尋建議下拉 ---------- */
 let sugItems = [], sugSel = -1, sugTimer = null;
 const sugBox = $('sug'), codeIn = $('code');
@@ -2832,6 +2905,7 @@ async function run(code) {
     last = { chips, levels, id, market };
     if (market === 'TW') renderVal(); drawRiver();
     $('askAi').disabled = false; refreshChips();
+    $('meta').insertAdjacentHTML('beforeend', '<button type="button" class="star" id="starBtn"></button>'); drawStar();
     LS.set('lastCode', id);
     pushRecent(id, market, market === 'US' ? (US_ZH[id]?.split(' ')[0] || chips.name) : chips.name);
     codeIn.value = id.replace('-', '.');
@@ -2998,7 +3072,7 @@ $('askAi').addEventListener('click', async () => {
 
 /* ---------- 開啟時 ---------- */
 const fromHash = (location.hash.match(/^#s([0-9A-Za-z\-]{1,10})$/) || [])[1];
-renderRecent();
+renderRecent(); renderWatch(); loadQuotes();
 const startCode = fromHash || LS.get('lastCode');
 window.addEventListener('hashchange', () => { const h = (location.hash.match(/^#s([0-9A-Za-z\-]{1,10})$/) || [])[1]; if (h && h.toUpperCase() !== String(last?.id || '').toUpperCase()) { $('code').value = h; run(h); } });
 if (startCode) { $('code').value = startCode; run(startCode); }
