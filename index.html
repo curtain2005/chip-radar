@@ -1997,6 +1997,7 @@ $('askAi').addEventListener('click', async () => {
 /* ---------- 開啟時 ---------- */
 const fromHash = (location.hash.match(/^#s([0-9A-Za-z\-]{1,10})$/) || [])[1];
 const startCode = fromHash || LS.get('lastCode');
+window.addEventListener('hashchange', () => { const h = (location.hash.match(/^#s([0-9A-Za-z\-]{1,10})$/) || [])[1]; if (h && h.toUpperCase() !== String(last?.id || '').toUpperCase()) { $('code').value = h; run(h); } });
 if (startCode) { $('code').value = startCode; run(startCode); }
 }
 </script>
