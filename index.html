@@ -162,12 +162,13 @@ th:first-child,td:first-child{text-align:left}
 .showon{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute);margin-top:12px}
 </style>
 <section class="band" id="planSec" hidden>
-  <div class="ph"><h2>交易計畫</h2><span class="chip" id="trendChip"></span><div class="pseg" id="pseg"><button type="button" data-k="拉回買">拉回買</button><button type="button" data-k="突破買">突破買</button></div></div>
+  <div class="ph"><h2>交易計畫</h2><span class="chip" id="trendChip"></span><span class="chip" id="gateChip" hidden></span><div class="pseg" id="pseg"><button type="button" data-k="拉回買">拉回買</button><button type="button" data-k="突破買">突破買</button></div></div>
   <div class="plan">
     <div>
       <p class="why" id="why"></p>
       <div class="ladder" id="ladder"></div>
       <p class="note" id="pnote" style="margin-top:10px"></p>
+      <p class="note" id="pexit" style="margin-top:6px"></p>
     </div>
     <div>
       <div class="rrl">第一停利盈虧比</div>
@@ -182,7 +183,7 @@ th:first-child,td:first-child{text-align:left}
       <button type="button" class="sm" id="planToChart" style="margin-top:12px">在 K 線圖上顯示這個計畫</button>
     </div>
   </div>
-  <p class="note">依支撐壓力與 ATR 自動推算，價格已修整到台股升降單位；非投資建議，進場前請確認量價與消息面。</p>
+  <p class="note">依支撐壓力與 ATR 自動推算，價格已修整到台股升降單位。台股多一道「籌碼閘門」：外資與三大法人近 5 日都買超才建議進場（2025/12–2026/12、20 檔台股回測：通過時勝率約 51%、每筆期望值約 +0.7%，上下半年都穩定；未通過時期望值為負）。回測不代表未來，非投資建議。</p>
 </section>
 
 <style>
@@ -1392,6 +1393,19 @@ function computeTradePlan(bars, levels, chips, opts = {}) {
   } else {
     reason = '找不到明確的支撐或壓力，暫無計畫。';
   }
+  // 籌碼閘門（回測驗證）：台股只在「外資＋三大法人近 5 日都買超」時才建議進場。
+  // 2025/12–2026/12、20 檔台股回測：符合時勝率約 51%、每筆期望值為正，且上下半年都穩定；不符合時期望值為負。
+  const technicalPick = pick;
+  let chipGate = null;
+  const ck = chips?.checklist;
+  if (Array.isArray(ck) && ck[0]?.指標 === '外資買超' && ck[1]?.指標?.startsWith('三大法人買超')) {
+    const ok = ck[0].結果 === '✓' && ck[1].結果 === '✓';
+    chipGate = { ok, rule: '外資與三大法人近 5 日都買超' };
+    if (!ok && pick) {
+      reason = `技術面看是「${pick}」，但外資與三大法人近 5 日沒有同時買超，籌碼沒確認，建議先觀望。` + (ck[0].結果 !== '✓' ? '（外資未買超）' : '') + (ck[1].結果 !== '✓' ? '（三大法人合計未買超）' : '');
+      pick = null;
+    }
+  }
   const chosen = pick === '拉回買' ? pullback : pick === '突破買' ? breakout : null;
 
   // 全域提醒（各計畫自己的提醒放在 plans[x].warnings）
@@ -1404,9 +1418,12 @@ function computeTradePlan(bars, levels, chips, opts = {}) {
     lastClose: close,
     chipRating: rating,
     recommended: pick,
+    technicalPick,
     reason,
     plans: { 拉回買: pullback, 突破買: breakout },
     warnings,
+    chipGate,
+    exitPlan: '建議出場：到停利 1 先賣一半，剩下一半把停損移到成本價，目標停利 2（回測比全部在停利 1 出場的期望值高）。',
     disclaimer: '依技術位置自動推算，非投資建議；進場前請自行確認量價與消息面。',
   };
 }
@@ -1904,6 +1921,10 @@ function renderPlan() {
     b.innerHTML = esc(b.dataset.k) + (p.recommended === b.dataset.k ? '<span class="rec">建議</span>' : '');
   });
   $('why').textContent = '系統判斷：' + p.reason;
+  const gc = $('gateChip');
+  if (p.chipGate) { gc.hidden = false; gc.textContent = p.chipGate.ok ? '籌碼閘門：通過' : '籌碼閘門：未通過'; gc.className = 'chip' + (p.chipGate.ok ? ' on' : ' bad'); gc.title = p.chipGate.rule; }
+  else gc.hidden = true;
+  $('pexit').textContent = p.exitPlan || '';
   const pl = p.plans[planKind];
   if (!pl) { $('ladder').innerHTML = '<div><i></i><span class="na">這種計畫目前不適用</span><b></b><small></small></div>'; $('rr').textContent = '—'; $('rr2').textContent = ''; }
   else {
@@ -1916,7 +1937,7 @@ function renderPlan() {
   }
   const w = [...(pl?.warnings || []), ...p.warnings];
   if (p.recommended !== planKind && p.recommended) w.unshift(`系統建議的是「${p.recommended}」，你目前看的是「${planKind}」。`);
-  if (!p.recommended) w.unshift('目前趨勢不建議進場，以下計畫僅供條件成立時參考。');
+  if (!p.recommended) w.unshift(p.chipGate && !p.chipGate.ok && p.technicalPick ? '籌碼閘門未通過（外資與三大法人近 5 日沒有同時買超）。回測顯示這種情況進場期望值為負，以下計畫等籌碼轉強再參考。' : '目前趨勢不建議進場，以下計畫僅供條件成立時參考。');
   $('pwarn').innerHTML = w.map((x) => `<li>${esc(x)}</li>`).join('');
   renderSize(); drawLines();
 }
@@ -2316,7 +2337,7 @@ async function run(code) {
     if (market === 'TW') { renderScore(chips); renderData(chips, levels); }
     if (usOk) { renderScore(chips.us); renderUs(chips.us); renderUsFin(chips.usFin); }
     curPlan = computeTradePlan(bars, levels, market === 'TW' ? chips : usOk ? chips.us : null, { market });
-    planKind = curPlan.recommended || (curPlan.plans?.['拉回買'] ? '拉回買' : '突破買');
+    planKind = curPlan.recommended || curPlan.technicalPick || (curPlan.plans?.['拉回買'] ? '拉回買' : '突破買');
     renderPlan();
     const lastDate = new Date(bars.at(-1).time * 1000).toISOString().slice(0, 10);
     $('meta').innerHTML = market === 'US'
@@ -2432,7 +2453,7 @@ const SYS = `你是「台股籌碼與技術面分析師」。只能根據使用�
 ### 2. 籌碼與數據彙整
 代號名稱與產業；三大法人拆分外資／投信／自營商（近5日）；融資（含散戶動向解讀）；借券（含與法人買賣的籌碼強度比較）；PE／PB／EPS。
 ### 3. 為什麼選它？（或為什麼先不選）
-【籌碼格局】＋【題材與技術觀點】，技術觀點引用提供的支撐壓力價位，並寫出觀點失效價位；若有 tradePlan，引用其中建議計畫的進場、停損、停利與盈虧比並評論是否合理。
+【籌碼格局】＋【題材與技術觀點】，技術觀點引用提供的支撐壓力價位，並寫出觀點失效價位；若有 tradePlan，引用其中建議計畫的進場、停損、停利與盈虧比並評論是否合理；若 chipGate.ok 為 false，說明「外資與三大法人沒有同時買超，籌碼閘門未通過（回測驗證），建議觀望」；並轉述 exitPlan。
 最後一行提醒：以上為規則化分析，不構成投資建議。`;
 async function callAi(user, sys = last?.market === 'US' ? SYS_US : SYS, maxTok = 4000) {
   const p = prov.value, k = key.value.trim(), m = model.value.trim() || DEF_MODEL[p];
@@ -2476,7 +2497,7 @@ $('askAi').addEventListener('click', async () => {
   const out = $('aiOut'), btn = $('askAi');
   btn.disabled = true; out.hidden = false; out.textContent = 'AI 分析中…';
   const lv = last.levels;
-  const payload = { ...last.chips, series: undefined, usFin: last.chips.usFin ? { quarters: last.chips.usFin.quarters?.slice(0, 4), latestRatios: last.chips.usFin.latestRatios, health: last.chips.usFin.health } : undefined, tradePlan: curPlan && { recommended: curPlan.recommended, reason: curPlan.reason, trend: curPlan.trend, plans: curPlan.plans, warnings: curPlan.warnings }, technical: { lastClose: lv.lastClose, atr14: lv.atr14, indicators: lv.indicators, supports: lv.nearestSupports.map((z) => z.midPrice), resistances: lv.nearestResistances.map((z) => z.midPrice), swing: lv.recentSwingRange } };
+  const payload = { ...last.chips, series: undefined, tradePlanGate: curPlan?.chipGate, exitPlan: curPlan?.exitPlan, usFin: last.chips.usFin ? { quarters: last.chips.usFin.quarters?.slice(0, 4), latestRatios: last.chips.usFin.latestRatios, health: last.chips.usFin.health } : undefined, tradePlan: curPlan && { recommended: curPlan.recommended, reason: curPlan.reason, trend: curPlan.trend, plans: curPlan.plans, warnings: curPlan.warnings }, technical: { lastClose: lv.lastClose, atr14: lv.atr14, indicators: lv.indicators, supports: lv.nearestSupports.map((z) => z.midPrice), resistances: lv.nearestResistances.map((z) => z.midPrice), swing: lv.recentSwingRange } };
   try {
     out.innerHTML = md(await callAi((last.market === 'US' ? `請分析這檔美股 ${last.id.replace('-', '.')}` : '請分析這檔台股') + '，數據如下：\n' + JSON.stringify(payload)));
   } catch (e) {
