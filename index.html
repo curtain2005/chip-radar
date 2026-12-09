@@ -52,7 +52,7 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--acc);outline-offset
 <header class="band top">
   <h1>台股籌碼雷達</h1>
   <form class="q" id="qf">
-    <input id="code" inputmode="numeric" autocomplete="off" placeholder="股票代號，如 2330" aria-label="股票代號">
+    <input id="code" inputmode="numeric" autocomplete="off" placeholder="代號，如 2330 或 NVDA" aria-label="股票代號">
     <button class="go" id="go" type="submit">分析</button>
   </form>
   <div style="flex-basis:100%">
@@ -81,7 +81,7 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--acc);outline-offset
 <section>
   <div class="chartwrap"><div id="chart"></div><div class="ohlc" id="ohlc" hidden></div><div id="chart2"></div><div class="sub" id="subLbl" hidden>法人買賣超（柱，張）＋融資餘額（紫線）</div><div class="empty" id="empty">K 線與 AI 自動標出的支撐（綠）／壓力（紅）會顯示在這裡</div></div>
   <div class="bar2">
-    <div class="flow" role="group" aria-label="副圖法人類別"><button type="button" data-f="total" aria-pressed="true">三大法人</button><button type="button" data-f="foreign" aria-pressed="false">外資</button><button type="button" data-f="trust" aria-pressed="false">投信</button></div>
+    <div class="flow" id="flowSel" role="group" aria-label="副圖法人類別"><button type="button" data-f="total" aria-pressed="true">三大法人</button><button type="button" data-f="foreign" aria-pressed="false">外資</button><button type="button" data-f="trust" aria-pressed="false">投信</button></div>
     <div class="flow" id="lmode" role="group" aria-label="圖上標線" style="grid-template-columns:repeat(4,auto)"><button type="button" data-l="lite" aria-pressed="true">精簡</button><button type="button" data-l="sr" aria-pressed="false">支撐壓力</button><button type="button" data-l="plan" aria-pressed="false">交易計畫</button><button type="button" data-l="off" aria-pressed="false">無標線</button></div>
     <div class="flow" id="riv" role="group" aria-label="河流圖"><button type="button" data-r="off" aria-pressed="true">河流圖 關</button><button type="button" data-r="PE" aria-pressed="false">本益比</button><button type="button" data-r="PB" aria-pressed="false">淨值比</button></div>
     <span class="read" id="read">手指按住或滑鼠移到 K 棒上，可看開高低收</span>
@@ -163,7 +163,7 @@ th:first-child,td:first-child{text-align:left}
       <div class="rrl" id="rr2"></div>
       <ul class="warn" id="pwarn"></ul>
       <div class="size">
-        <label for="cap">可投入資金（元）<input id="cap" inputmode="numeric" placeholder="例如 500000"></label>
+        <label for="cap">可投入資金（台幣）<input id="cap" inputmode="numeric" placeholder="例如 500000"></label>
         <label for="rpct">單筆最多虧損（%）<input id="rpct" inputmode="decimal" placeholder="1"></label>
         <div class="sizeout" id="sizeout">填入資金後，會依停損距離算出建議買幾張。</div>
       </div>
@@ -276,8 +276,8 @@ details[open] summary::after{content:"－"}
 <section class="band" id="scan">
   <h2>觀察名單掃描</h2>
   <div class="scanbox">
-    <label class="note" for="wl">輸入多檔代號，用空白、逗號或換行分隔；會依籌碼強度排序。點任一列可看完整分析與圖表。</label>
-    <textarea id="wl" spellcheck="false" placeholder="2330 2317 2454 6488 3231"></textarea>
+    <label class="note" for="wl">輸入多檔代號（台股、美股可混合），用空白、逗號或換行分隔；台股依籌碼強度排序，美股依趨勢排在後面。點任一列可看完整分析與圖表。</label>
+    <textarea id="wl" spellcheck="false" placeholder="2330 2317 2454 NVDA AAPL"></textarea>
     <div class="scanact"><button type="button" class="go" id="scanGo">開始掃描</button><button type="button" class="sm" id="scanStop" hidden>停止</button><span class="note" id="scanNote"></span></div>
     <div class="prog" id="prog" hidden><i></i></div>
   </div>
@@ -1214,9 +1214,10 @@ function twTick(price) {
   if (price < 1000) return 1;
   return 5;
 }
+let TICK_FN = twTick; // 美股或其他市場改用 0.01
 function snap(price, mode = 'round') {
   if (!Number.isFinite(price) || price <= 0) return null;
-  const t = twTick(price);
+  const t = TICK_FN(price);
   const f = mode === 'down' ? Math.floor : mode === 'up' ? Math.ceil : Math.round;
   return r2(f(price / t) * t);
 }
@@ -1282,7 +1283,8 @@ function buildPlan(kind, { entry, stop, targets, atr, note }) {
  * @param levels computeKeyLevels() 的結果
  * @param chips  fetchTwChips() 的結果（可省略）
  */
-function computeTradePlan(bars, levels, chips) {
+function computeTradePlan(bars, levels, chips, opts = {}) {
+  TICK_FN = opts.market && opts.market !== 'TW' ? () => 0.01 : twTick;
   if (!Array.isArray(bars) || bars.length < 30 || !levels || levels.error) {
     return { error: 'K 線不足，無法產生交易計畫（至少 30 根日 K）。' };
   }
@@ -1359,9 +1361,16 @@ function computeTradePlan(bars, levels, chips) {
   };
 }
 
-/** 依可承受虧損計算建議張數（1 張 = 1000 股） */
-function positionSize(plan, capital, riskPct) {
+/** 依可承受虧損計算建議張數（1 張 = 1000 股）；美股（opts.market='US'）以股為單位，資金為台幣時用 opts.fx 換算 */
+function positionSize(plan, capital, riskPct, opts = {}) {
   if (!plan || !(capital > 0) || !(riskPct > 0)) return null;
+  if (opts.market === 'US') {
+    const fx = opts.fx > 0 ? opts.fx : 1;
+    const capUsd = capital / fx;
+    const riskUsd = capUsd * (riskPct / 100);
+    const shares = Math.max(0, Math.min(Math.floor(riskUsd / plan.riskPerShare), Math.floor(capUsd / plan.entry)));
+    return { riskAmount: Math.round(riskUsd * fx), riskUsd: Math.round(riskUsd), shares, costUsd: Math.round(shares * plan.entry), cost: Math.round(shares * plan.entry * fx), fx };
+  }
   const riskAmount = capital * (riskPct / 100);
   const perLot = plan.riskPerShare * 1000;
   const lots = Math.floor(riskAmount / perLot);
@@ -1588,6 +1597,14 @@ function renderSize() {
   const cap = Number(String($('cap').value).replace(/[,\s]/g, '')), rp = Number($('rpct').value);
   if (!pl) { out.textContent = '目前沒有可用的計畫。'; return; }
   if (!(cap > 0) || !(rp > 0)) { out.textContent = '填入資金後，會依停損距離算出建議買幾張。'; return; }
+  if (curMarket === 'US') {
+    const fx = usdTwd?.rate;
+    const z = positionSize(pl, cap, rp, { market: 'US', fx });
+    out.innerHTML = z.shares >= 1
+      ? `建議買 <b>${esc(fmt(z.shares))} 股</b>，約需 $${esc(fmt(z.costUsd))}（約 NT$${esc(fmt(z.cost))}）；打到停損最多虧 $${esc(fmt(z.riskUsd))}（約 NT$${esc(fmt(z.riskAmount))}，資金的 ${esc(rp)}%）。<br><small class="note">匯率 ${esc(fx ? fx.toFixed(2) : '—')}（台銀即期賣出 ${esc(usdTwd?.date || '')}）；複委託另有手續費與匯差。</small>`
+      : `以這個停損距離，${esc(fmt(cap))} 元資金的 ${esc(rp)}% 風險不夠買 1 股，可提高資金或風險比例。`;
+    return;
+  }
   const z = positionSize(pl, cap, rp);
   const qty = z.lots >= 1 ? `<b>${esc(fmt(z.lots))} 張</b>` : `<b>${esc(fmt(z.shares))} 股零股</b>（不足 1 張）`;
   out.innerHTML = `建議買 ${qty}，約需 ${esc(fmt(z.cost))} 元；打到停損最多虧 ${esc(fmt(z.riskAmount))} 元（資金的 ${esc(rp)}%）。`;
@@ -1625,6 +1642,11 @@ const r2p = (x) => Math.round(x * 10) / 10;
 const FLOW_NAME = { total: '三大法人', foreign: '外資', trust: '投信' };
 function setFlow() {
   if (!curSeries || !flowHist) return;
+  if (curMarket === 'US') {
+    flowHist.setData(curBars.map((b, i) => ({ time: b.time, value: b.volume || 0, color: b.close >= (i ? curBars[i - 1].close : b.open) ? 'rgba(224,49,59,.6)' : 'rgba(0,168,98,.6)' })));
+    showRead();
+    return;
+  }
   // 依 K 線日期補齊（沒有資料的日子放空白點），兩張圖的時間軸才能逐根對齊
   const byT = new Map(curSeries.inst.map((d) => [toTime(d.date), d]));
   flowHist.setData(curBars.map((b) => {
@@ -1649,7 +1671,11 @@ function showRead(t) {
     const cc = chg == null ? '' : chg > 0 ? 'up' : chg < 0 ? 'dn' : '';
     const yr = new Date(time * 1000).getUTCFullYear();
     o.hidden = false;
-    o.innerHTML = `<span><b>${esc(yr + '/' + date)}</b></span><span>開 <b>${esc(fmt(bar.open, 2))}</b></span><span>高 <b>${esc(fmt(bar.high, 2))}</b></span><span>低 <b>${esc(fmt(bar.low, 2))}</b></span><span>收 <b class="${cc}">${esc(fmt(bar.close, 2))}</b></span><span class="${cc}">${chg == null ? '' : esc((chg > 0 ? '▲' : chg < 0 ? '▼' : '') + Math.abs(chg).toFixed(2) + '%')}</span>${bar.volume ? `<span>量 <b>${esc(fmt(Math.round(bar.volume / 1000)))}</b> 張</span>` : ''}`;
+    o.innerHTML = `<span><b>${esc(yr + '/' + date)}</b></span><span>開 <b>${esc(fmt(bar.open, 2))}</b></span><span>高 <b>${esc(fmt(bar.high, 2))}</b></span><span>低 <b>${esc(fmt(bar.low, 2))}</b></span><span>收 <b class="${cc}">${esc(fmt(bar.close, 2))}</b></span><span class="${cc}">${chg == null ? '' : esc((chg > 0 ? '▲' : chg < 0 ? '▼' : '') + Math.abs(chg).toFixed(2) + '%')}</span>${bar.volume ? (curMarket === 'US' ? `<span>量 <b>${esc(fmt(bar.volume))}</b> 股</span>` : `<span>量 <b>${esc(fmt(Math.round(bar.volume / 1000)))}</b> 張</span>`) : ''}`;
+  }
+  if (curMarket === 'US') {
+    el.innerHTML = `<b>${esc(date)}</b> 收 <b>$${esc(bar ? fmt(bar.close, 2) : '—')}</b>｜量 <b>${esc(bar?.volume ? fmt(bar.volume) : '—')}</b> 股`;
+    return;
   }
   el.innerHTML = `<b>${esc(date)}</b> 收 <b>${esc(bar ? fmt(bar.close, 2) : '—')}</b>｜${esc(FLOW_NAME[flowMode])} <b class="${f && f[flowMode] > 0 ? 'no' : f && f[flowMode] < 0 ? 'ok' : ''}">${esc(f ? sgn(f[flowMode]) : '—')}</b> 張｜融資 <b>${esc(m ? fmt(m.bal) : '—')}</b> 張`;
 }
@@ -1680,6 +1706,37 @@ function drawChart(bars, levels, series) {
   const rng = { from: Math.max(0, bars.length - 130), to: bars.length + 3 };
   chart.timeScale().setVisibleLogicalRange(rng); chart2.timeScale().setVisibleLogicalRange(rng);
 }
+
+/* ---------- 市場判斷 ---------- */
+// 數字代號 → 台股；英文代號（NVDA、BRK.B）→ 美股
+function parseCode(raw) {
+  const c = String(raw || '').trim().toUpperCase();
+  const tw = toTwStockId(c);
+  if (tw && /^\d/.test(tw)) return { market: 'TW', id: tw };
+  const m = c.replace(/^(NASDAQ|NYSE|AMEX|US):/, '').match(/^([A-Z]{1,5})(?:[.\-]([A-Z]{1,2}))?$/);
+  if (m) return { market: 'US', id: m[2] ? `${m[1]}-${m[2]}` : m[1] };
+  return null;
+}
+const dstr = (days) => { const t = new Date(Date.now() - days * 86400000); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
+async function fetchUsBars(id) {
+  const rows = await fetchDataset('USStockPrice', id, dstr(420), window.__tokenGetter());
+  return rows.filter((r) => Number(r.Close) > 0)
+    .map((r) => ({ time: Math.floor(Date.parse(r.date + 'T00:00:00Z') / 1000), open: +r.Open, high: +r.High, low: +r.Low, close: +r.Close, volume: +r.Volume }));
+}
+let usdTwd = null;
+async function getUsdTwd() {
+  if (usdTwd) return usdTwd;
+  try {
+    const r = await fetchDataset('TaiwanExchangeRate', 'USD', dstr(14), window.__tokenGetter());
+    const v = r.filter((x) => Number(x.spot_sell) > 0).at(-1);
+    usdTwd = v ? { rate: Number(v.spot_sell), date: v.date } : null;
+  } catch { usdTwd = null; }
+  return usdTwd;
+}
+async function fetchUsInfo(id) {
+  try { return (await fetchDataset('USStockInfo', id, '2000-01-01', window.__tokenGetter())).at(-1) || {}; } catch { return {}; }
+}
+const fmtCap = (v) => (!(v > 0) ? '' : v >= 1e12 ? (v / 1e12).toFixed(2) + ' 兆美元' : v >= 1e8 ? Math.round(v / 1e8).toLocaleString('en-US') + ' 億美元' : Math.round(v / 1e6) + ' 百萬美元');
 
 /* ---------- 價格資料 ---------- */
 async function fetchBars(stockId) {
@@ -1737,34 +1794,58 @@ function renderData(r, lv) {
 
 /* 同一檔 10 分鐘內重複查詢直接用快取，節省 FinMind 次數 */
 const cache = new Map();
-async function loadStock(id) {
-  const hit = cache.get(id);
+async function loadStock(id, market = 'TW') {
+  const hit = cache.get(market + id);
   if (hit && Date.now() - hit.at < 600000) return hit;
+  if (market === 'US') {
+    const [bars, info] = await Promise.all([fetchUsBars(id), fetchUsInfo(id)]);
+    if (bars.length < 30) throw new Error(`${id} 查不到足夠的美股價格資料，請確認代號（例如 BRK.B 請輸入 BRK.B 或 BRK-B）。`);
+    await getUsdTwd();
+    const chips = { market: 'US', name: info.stock_name ? info.stock_name.replace(/ (Common Stock|Ordinary Shares|Class [A-C].*)$/i, '') : '', industry: info.Subsector || '', marketCap: Number(info.MarketCap) || null, series: { inst: [], margin: [] } };
+    const rec = { bars, chips, levels: computeKeyLevels(bars), at: Date.now(), market };
+    cache.set(market + id, rec);
+    return rec;
+  }
   const bars = await fetchBars(id);
   if (bars.length < 30) throw new Error(`${id} 查不到足夠的價格資料，請確認代號，或稍後再試（未填 FinMind Token 時查詢次數較少）。`);
   const chips = await fetchTwChips(id, bars, { series: true });
   if (chips.error) throw new Error(chips.error);
-  const rec = { bars, chips, levels: computeKeyLevels(bars), at: Date.now() };
-  cache.set(id, rec);
+  const rec = { bars, chips, levels: computeKeyLevels(bars), at: Date.now(), market };
+  cache.set(market + id, rec);
   return rec;
 }
+let curMarket = 'TW';
+function applyMarketUi(m) {
+  curMarket = m;
+  const us = m === 'US';
+  $('flowSel').hidden = us; $('riv').hidden = us;
+  $('subLbl').textContent = us ? '成交量（股，紅漲綠跌）' : '法人買賣超（柱，張）＋融資餘額（紫線）';
+  document.querySelector('.legend').innerHTML = us
+    ? '<span><i style="background:#2962ff"></i>MA20</span><span><i style="background:#f59e0b"></i>MA60</span><span><i style="background:var(--dn)"></i>支撐</span><span><i style="background:var(--up)"></i>壓力</span><span><i style="background:#94a3b8;height:8px;width:6px"></i>成交量</span>'
+    : '<span><i style="background:#2962ff"></i>MA20</span><span><i style="background:#f59e0b"></i>MA60</span><span><i style="background:var(--dn)"></i>支撐</span><span><i style="background:var(--up)"></i>壓力</span><span><i style="background:#e0313b;height:8px;width:6px"></i>法人買超</span><span><i style="background:#00a862;height:8px;width:6px"></i>法人賣超</span><span><i style="background:#8b5cf6"></i>融資餘額</span>';
+  if (us) { riverMode = 'off'; ['scoreSec', 'valSec', 'dataSec'].forEach((k) => ($(k).hidden = true)); }
+}
 async function run(code) {
-  const id = toTwStockId(code.trim());
+  const pc = parseCode(code);
   const st = $('status');
-  if (!id) { st.textContent = '請輸入台股代號（4–6 碼數字，例如 2330、00878）。'; st.className = 'status err'; return; }
-  $('go').disabled = true; st.className = 'status'; st.textContent = `正在抓取 ${id} 的 K 線與籌碼資料…`;
+  if (!pc) { st.textContent = '請輸入台股代號（例如 2330、00878）或美股代號（例如 NVDA、AAPL、BRK.B）。'; st.className = 'status err'; return; }
+  const { id, market } = pc;
+  $('go').disabled = true; st.className = 'status'; st.textContent = market === 'US' ? `正在抓取美股 ${id} 的 K 線…` : `正在抓取 ${id} 的 K 線與籌碼資料…`;
   try {
-    const { bars, chips, levels } = await loadStock(id);
+    const { bars, chips, levels } = await loadStock(id, market);
+    applyMarketUi(market);
     drawChart(bars, levels, chips.series);
-    renderScore(chips); renderData(chips, levels);
-    curPlan = computeTradePlan(bars, levels, chips);
+    if (market === 'TW') { renderScore(chips); renderData(chips, levels); }
+    curPlan = computeTradePlan(bars, levels, market === 'TW' ? chips : null, { market });
     planKind = curPlan.recommended || (curPlan.plans?.['拉回買'] ? '拉回買' : '突破買');
     renderPlan();
     const lastDate = new Date(bars.at(-1).time * 1000).toISOString().slice(0, 10);
-    $('meta').innerHTML = `<b>${esc(id)} ${esc(chips.name || '')}</b><span>${esc(chips.industry || '')}</span><span class="num">收盤 ${esc(fmt(bars.at(-1).close, 2))}</span><span class="num">資料日 ${esc(lastDate)}</span>`;
-    st.textContent = [chips.notes?.join(' '), chips.warnings && '部分資料未取得：' + chips.warnings.join('；')].filter(Boolean).join('　');
-    last = { chips, levels, id };
-    renderVal(); drawRiver();
+    $('meta').innerHTML = market === 'US'
+      ? `<b>${esc(id.replace('-', '.'))} ${esc(chips.name || '')}</b><span>美股${chips.industry ? '・' + esc(chips.industry) : ''}</span>${chips.marketCap ? `<span>市值 ${esc(fmtCap(chips.marketCap))}</span>` : ''}<span class="num">收盤 $${esc(fmt(bars.at(-1).close, 2))}</span><span class="num">資料日 ${esc(lastDate)}（美東）</span>`
+      : `<b>${esc(id)} ${esc(chips.name || '')}</b><span>${esc(chips.industry || '')}</span><span class="num">收盤 ${esc(fmt(bars.at(-1).close, 2))}</span><span class="num">資料日 ${esc(lastDate)}</span>`;
+    st.textContent = market === 'US' ? '美股目前提供技術面（K 線、支撐壓力、交易計畫），沒有籌碼與估值評分。' : [chips.notes?.join(' '), chips.warnings && '部分資料未取得：' + chips.warnings.join('；')].filter(Boolean).join('　');
+    last = { chips, levels, id, market };
+    if (market === 'TW') renderVal(); drawRiver();
     $('askAi').disabled = false; refreshChips();
     LS.set('lastCode', id);
     location.hash = 's' + id;
@@ -1778,10 +1859,18 @@ $('qf').addEventListener('submit', (e) => { e.preventDefault(); run($('code').va
 const wl = $('wl');
 wl.value = LS.get('watchlist');
 wl.addEventListener('input', () => LS.set('watchlist', wl.value));
-const RANK = { 強: 0, 中: 1, 未通過: 2 };
+const RANK = { 強: 0, 中: 1, 未通過: 2, 多頭: 3, 偏多整理: 4, 盤整: 5, 偏空整理: 6, 空頭: 7 };
 let scanRows = [], stopScan = false;
-const parseList = () => [...new Set(wl.value.split(/[\s,，、;；]+/).map((x) => toTwStockId(x.trim())).filter(Boolean))];
+const parseList = () => {
+  const seen = new Set(), out = [];
+  for (const x of wl.value.split(/[\s,，、;；]+/)) { const p = parseCode(x); if (p && !seen.has(p.market + p.id)) { seen.add(p.market + p.id); out.push(p); } }
+  return out;
+};
 function rowOf(id, r) {
+  if (r.market === 'US') {
+    const tr = trendState(r.bars);
+    return { id, us: true, name: r.chips.name || '', ind: r.chips.industry || '美股', rating: tr.state, score: -1, max: '', pass: -1, dev: tr.ma20 ? Math.round(((tr.close - tr.ma20) / tr.ma20) * 1000) / 10 : null, close: r.bars.at(-1).close };
+  }
   const c = r.chips, i = c.institutional?.last5, b = c.bonusScore;
   const score = Number(String(b.總分).split('/')[0]);
   return {
@@ -1798,6 +1887,8 @@ function renderRank() {
   t.innerHTML = `<thead><tr><th>代號／名稱</th><th>籌碼強度</th><th>加分</th><th>✓項目</th><th>外資5日</th><th>投信5日</th><th>法人合計</th><th>融資5日</th><th>MA20乖離</th><th>收盤</th></tr></thead><tbody>${
     scanRows.map((r) => r.err
       ? `<tr><td class="nm">${esc(r.id)}</td><td colspan="9" class="na" style="text-align:left">${esc(r.err)}</td></tr>`
+      : r.us
+      ? `<tr class="pick" data-id="${esc(r.id)}" tabindex="0"><td class="nm">${esc(r.id.replace('-', '.'))} ${esc(r.name)}<small>美股・${esc(r.ind)}</small></td><td><span class="badge b-中">${esc(r.rating)}</span></td><td colspan="6" class="na" style="text-align:left">美股僅技術面（無籌碼評分）</td><td>${r.dev == null ? '—' : esc(r.dev + '%')}</td><td>$${esc(fmt(r.close, 2))}</td></tr>`
       : `<tr class="pick" data-id="${esc(r.id)}" tabindex="0"><td class="nm">${esc(r.id)} ${esc(r.name)}<small>${esc(r.ind)}</small></td><td><span class="badge b-${esc(r.rating)}">${esc(r.rating)}</span></td><td>${esc(r.score)}/${esc(r.max)}</td><td>${esc(r.pass)}/7</td><td class="${cls(r.f)}">${esc(sgn(r.f))}</td><td class="${cls(r.t)}">${esc(sgn(r.t))}</td><td class="${cls(r.tot)}"><b>${esc(sgn(r.tot))}</b></td><td>${r.mg == null ? '—' : esc((r.mg > 0 ? '+' : '') + r.mg + '%')}</td><td>${r.dev == null ? '—' : esc(r.dev + '%')}</td><td>${esc(fmt(r.close, 2))}</td></tr>`).join('')
   }</tbody>`;
 }
@@ -1817,23 +1908,32 @@ $('scanGo').addEventListener('click', async () => {
   const bar = $('prog').firstElementChild;
   for (let k = 0; k < ids.length; k++) {
     if (stopScan) break;
-    note.textContent = `掃描中 ${k + 1}/${ids.length}：${ids[k]}`;
-    try { scanRows.push(rowOf(ids[k], await loadStock(ids[k]))); }
+    note.textContent = `掃描中 ${k + 1}/${ids.length}：${ids[k].id}`;
+    try { scanRows.push(rowOf(ids[k].id, await loadStock(ids[k].id, ids[k].market))); }
     catch (err) {
       const msg = String(err.message || err);
-      scanRows.push({ id: ids[k], err: msg.slice(0, 80) });
+      scanRows.push({ id: ids[k].id, err: msg.slice(0, 80) });
       if (/HTTP 40[23]|HTTP 429|upper limit|rate limit/i.test(msg)) { note.textContent = 'FinMind 查詢次數已達上限，請稍後再試或填入 Token。'; break; }
     }
     bar.style.width = `${((k + 1) / ids.length) * 100}%`;
     renderRank();
   }
   const ok = scanRows.filter((r) => !r.err);
-  if (!/上限/.test(note.textContent)) note.textContent = `完成 ${ok.length} 檔${stopScan ? '（已停止）' : ''}：強 ${ok.filter((r) => r.rating === '強').length}、中 ${ok.filter((r) => r.rating === '中').length}、未通過 ${ok.filter((r) => r.rating === '未通過').length}。`;
+  if (!/上限/.test(note.textContent)) note.textContent = `完成 ${ok.length} 檔${stopScan ? '（已停止）' : ''}：強 ${ok.filter((r) => r.rating === '強').length}、中 ${ok.filter((r) => r.rating === '中').length}、未通過 ${ok.filter((r) => r.rating === '未通過').length}${ok.some((r) => r.us) ? `、美股 ${ok.filter((r) => r.us).length} 檔` : ''}。`;
   $('scanGo').disabled = false; $('scanStop').hidden = true;
   setTimeout(() => { $('prog').hidden = true; bar.style.width = '0'; }, 800);
 });
 
 /* ---------- AI ---------- */
+const SYS_US = `你是「美股技術面分析師」，服務透過複委託交易美股的台灣投資人。只能根據使用者提供的 JSON（K 線技術數據與交易計畫）判斷，不得自行補數字。這裡沒有籌碼與財報數據，涉及基本面與產業時請明確標示為一般性的質性看法。
+用繁體中文、台灣用語，固定輸出三段：
+### 1. 趨勢與位置
+趨勢狀態、均線排列、RSI、現價相對支撐壓力的位置（以 ATR 衡量距離）。
+### 2. 交易計畫評估
+引用 tradePlan 的建議計畫（進場、停損、停利1/2、盈虧比），評論是否合理，並給出備案與觀點失效價位。
+### 3. 操作提醒
+複委託下單需注意的事項（美股交易時段、匯率與手續費對小部位的影響），以及需要追蹤的事件（如財報日期，請提醒使用者自行確認）。
+最後一行提醒：以上為規則化分析，不構成投資建議。`;
 const SYS = `你是「台股籌碼與技術面分析師」。只能根據使用者提供的 JSON 數據判斷，不得自行補數字；標示資料不足的項目照實寫。「具產業題材」無法量化：請依你對該公司產業的了解簡述並註明為質性判斷；B 大戶集中度在網頁版不計分（滿分改 5 分，強 ≥5、中 ≥3）。
 用繁體中文、台灣用語，固定輸出三段：
 ### 1. 篩選邏輯核對
@@ -1843,7 +1943,7 @@ const SYS = `你是「台股籌碼與技術面分析師」。只能根據使用�
 ### 3. 為什麼選它？（或為什麼先不選）
 【籌碼格局】＋【題材與技術觀點】，技術觀點引用提供的支撐壓力價位，並寫出觀點失效價位；若有 tradePlan，引用其中建議計畫的進場、停損、停利與盈虧比並評論是否合理。
 最後一行提醒：以上為規則化分析，不構成投資建議。`;
-async function callAi(user, sys = SYS, maxTok = 4000) {
+async function callAi(user, sys = last?.market === 'US' ? SYS_US : SYS, maxTok = 4000) {
   const p = prov.value, k = key.value.trim(), m = model.value.trim() || DEF_MODEL[p];
   if (!k) throw new Error('請先填入 API Key。');
   if (p === 'anthropic') {
@@ -1887,7 +1987,7 @@ $('askAi').addEventListener('click', async () => {
   const lv = last.levels;
   const payload = { ...last.chips, series: undefined, tradePlan: curPlan && { recommended: curPlan.recommended, reason: curPlan.reason, trend: curPlan.trend, plans: curPlan.plans, warnings: curPlan.warnings }, technical: { lastClose: lv.lastClose, atr14: lv.atr14, indicators: lv.indicators, supports: lv.nearestSupports.map((z) => z.midPrice), resistances: lv.nearestResistances.map((z) => z.midPrice), swing: lv.recentSwingRange } };
   try {
-    out.innerHTML = md(await callAi('請分析這檔台股，數據如下：\n' + JSON.stringify(payload)));
+    out.innerHTML = md(await callAi((last.market === 'US' ? `請分析這檔美股 ${last.id.replace('-', '.')}` : '請分析這檔台股') + '，數據如下：\n' + JSON.stringify(payload)));
   } catch (e) {
     out.textContent = 'AI 呼叫失敗：' + (e.message || e);
     $('setBox').open = true;
@@ -1895,7 +1995,7 @@ $('askAi').addEventListener('click', async () => {
 });
 
 /* ---------- 開啟時 ---------- */
-const fromHash = (location.hash.match(/^#s(\d{4,6}[A-Z]?)$/) || [])[1];
+const fromHash = (location.hash.match(/^#s([0-9A-Za-z\-]{1,10})$/) || [])[1];
 const startCode = fromHash || LS.get('lastCode');
 if (startCode) { $('code').value = startCode; run(startCode); }
 }
