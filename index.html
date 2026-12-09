@@ -982,10 +982,10 @@ function computeInterpretation(p) {
   // ---- 接下來要看的訊號 ----
   if (t < 0) {
     const lim = Math.max(100, Math.round((Math.abs(me.avgTrustSell) * 0.2) / 100) * 100);
-    signals.push({ text: `投信不再連續賣超，或賣超降到 ${zh(lim)} 張以內`, note: `目前已連續賣超 ${me.trustSellStreak} 天`, key: Math.abs(t) >= Math.abs(f) });
-  } else if (t > 0) signals.push({ text: '投信買超能否延續（連買天數增加）', note: `目前連續買超 ${me.trustBuyStreak} 天` });
-  if (f > 0) signals.push({ text: '外資持股比例繼續上升，而且買超變成連續、量變大', note: `目前連續買超 ${me.foreignBuyStreak} 天${share ? `，持股 ${share.ratio}%` : ''}`, key: t >= 0 && pc5 < 0 });
-  else if (f < 0) signals.push({ text: '外資賣超收斂，或轉為買超', note: `目前連續賣超 ${me.foreignSellStreak} 天${share ? `，持股 ${share.ratio}%` : ''}`, key: t >= 0 });
+    signals.push({ text: `投信不再連續賣超，或賣超降到 ${zh(lim)} 張以內`, note: me.trustSellStreak ? `目前已連續賣超 ${me.trustSellStreak} 天` : `近 5 日有 ${me.trustSellDays} 天賣超，最新一天沒賣`, key: Math.abs(t) >= Math.abs(f) });
+  } else if (t > 0) signals.push({ text: '投信買超能否延續（連買天數增加）', note: me.trustBuyStreak ? `目前連續買超 ${me.trustBuyStreak} 天` : '最新一天沒有買超' });
+  if (f > 0) signals.push({ text: '外資持股比例繼續上升，而且買超變成連續、量變大', note: `${me.foreignBuyStreak ? `目前連續買超 ${me.foreignBuyStreak} 天` : `近 5 日有 ${me.foreignBuyDays} 天買超`}${share ? `，持股 ${share.ratio}%` : ''}`, key: t >= 0 && pc5 < 0 });
+  else if (f < 0) signals.push({ text: '外資賣超收斂，或轉為買超', note: `${me.foreignSellStreak ? `目前連續賣超 ${me.foreignSellStreak} 天` : '最新一天沒有賣超'}${share ? `，持股 ${share.ratio}%` : ''}`, key: t >= 0 });
   {
     const last10 = bars.slice(-10), last20 = bars.slice(-20);
     const low = last20.reduce((a, b) => (b.low < a.low ? b : a));
