@@ -738,7 +738,15 @@ async function fetchDataset(dataset, stockId, startDate, token) {
   const params = new URLSearchParams({ dataset, data_id: stockId, start_date: startDate });
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${FINMIND_URL}?${params.toString()}`, { headers });
+  let res;
+  try {
+    res = await fetch(`${FINMIND_URL}?${params.toString()}`, { headers });
+  } catch (e) {
+    // Token 格式錯誤時 FinMind 會拒絕整個請求（瀏覽器只顯示 Failed to fetch），改用不帶 Token 重試
+    if (!token) throw e;
+    res = await fetch(`${FINMIND_URL}?${params.toString()}`);
+  }
+  if ((res.status === 401 || res.status === 403) && token) res = await fetch(`${FINMIND_URL}?${params.toString()}`);
   if (!res.ok) throw new Error(`${dataset} HTTP ${res.status}`);
   const json = await res.json();
   if (json.status && json.status !== 200) throw new Error(`${dataset}: ${json.msg || json.status}`);
@@ -1444,7 +1452,7 @@ const eye = (btn, inp) => btn.addEventListener('click', () => { const show = inp
 eye($('eye'), key); eye($('eye2'), fmtok);
 base.value = LS.get('base', 'https://api.openai.com/v1');
 fmtok.value = LS.get('finmind');
-window.__tokenGetter = () => fmtok.value.trim();
+window.__tokenGetter = () => { const v = fmtok.value.trim(); return /^eyJ/.test(v) ? v : ''; };
 const setRes = (el, ok, t) => { el.textContent = t; el.className = 'res ' + (ok ? 'ok' : 'no'); };
 $('testAi').addEventListener('click', async (e) => {
   const btn = e.currentTarget, el = $('aiRes');
@@ -1453,8 +1461,17 @@ $('testAi').addEventListener('click', async (e) => {
   catch (err) { setRes(el, false, '✗ ' + (err.message || err)); }
   finally { btn.disabled = false; }
 });
+const fmLooksWrong = (v) => v && !/^eyJ/.test(v);
+function fmHint() {
+  const v = fmtok.value.trim(), el = $('fmRes');
+  if (fmLooksWrong(v)) { el.className = 'res no'; el.textContent = /^[a-z0-9]{30,50}$/.test(v) ? '這看起來是 Finnhub 的 Key，不是 FinMind Token（FinMind 的開頭是 eyJ）。請清空這格。' : '這看起來不是 FinMind Token（FinMind Token 很長、開頭是 eyJ）。不確定的話清空即可。'; }
+  else if (el.textContent.startsWith('這看起來')) { el.textContent = ''; }
+}
+fmtok.addEventListener('input', fmHint);
+setTimeout(fmHint, 0);
 $('testFm').addEventListener('click', async (e) => {
   const btn = e.currentTarget, el = $('fmRes');
+  if (fmLooksWrong(fmtok.value.trim())) { fmHint(); return; }
   btn.disabled = true; el.className = 'res'; el.textContent = '測試中…';
   try { const r = await fetchDataset('TaiwanStockInfo', '2330', '2000-01-01', fmtok.value.trim()); setRes(el, r.length > 0, r.length ? (fmtok.value.trim() ? '✓ Token 有效' : '✓ 可連線（未使用 Token）') : '✗ 沒有回傳資料'); }
   catch (err) { setRes(el, false, '✗ ' + (err.message || err) + (fmtok.value.trim() ? '（Token 可能錯誤，可先清空再試）' : '')); }
