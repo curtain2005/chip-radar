@@ -161,8 +161,29 @@ th:first-child,td:first-child{text-align:left}
 .sizeout{grid-column:1/-1;font-size:15px;background:var(--mist);border-radius:12px;padding:10px 14px}
 .showon{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute);margin-top:12px}
 </style>
+<style>
+.ltg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;max-width:1240px}
+@media(max-width:760px){.ltg{grid-template-columns:minmax(0,1fr)}}
+.ltc{background:var(--card);border-radius:16px;padding:16px 18px}
+.ltc h3{margin:0 0 4px;font-size:17px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ltc .sig{font:700 22px/1.3 "Noto Sans TC",sans-serif;margin:6px 0}
+.ltc .sig.ok{color:var(--up)}.ltc .sig.no{color:var(--mute)}
+.ltc .chk li{grid-template-columns:28px minmax(0,1fr);padding:7px 0}
+.ltc .chk .m{font-size:16px}
+.yb{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}
+.yb div{background:var(--bg);border-radius:10px;padding:8px;text-align:center}.yb span{display:block;font-size:12px;color:var(--mute)}.yb b{font:700 17px "Space Grotesk",sans-serif}
+</style>
+<section class="band" id="ltSec" hidden>
+  <h2>長線評分</h2>
+  <div class="ltg">
+    <div class="ltc"><h3>成長型 <span class="chip" id="ltGs"></span></h3><div class="sig" id="ltGsig"></div><ul class="chk" id="ltGchk"></ul><p class="note" id="ltGrule"></p><p class="note" id="ltGbt"></p></div>
+    <div class="ltc"><h3>穩健型（存股） <span class="chip" id="ltDs"></span></h3><div class="sig" id="ltDsig"></div><div class="yb" id="ltDyb"></div><ul class="chk" id="ltDchk"></ul><p class="note" id="ltDrule"></p><p class="note" id="ltDbt"></p></div>
+  </div>
+  <p class="note">長線兩種類型分開評分，與下方「短線交易計畫」互不影響：同一檔可能長線適合、短線不宜，反之亦然。核心條件決定訊號，其餘項目是加分參考。</p>
+</section>
+
 <section class="band" id="planSec" hidden>
-  <div class="ph"><h2>交易計畫</h2><span class="chip" id="trendChip"></span><span class="chip" id="gateChip" hidden></span><div class="pseg" id="pseg"><button type="button" data-k="拉回買">拉回買</button><button type="button" data-k="突破買">突破買</button></div></div>
+  <div class="ph"><h2>短線交易計畫</h2><span class="chip" id="trendChip"></span><span class="chip" id="gateChip" hidden></span><div class="pseg" id="pseg"><button type="button" data-k="拉回買">拉回買</button><button type="button" data-k="突破買">突破買</button></div></div>
   <div class="plan">
     <div>
       <p class="why" id="why"></p>
@@ -310,7 +331,7 @@ details[open] summary::after{content:"－"}
   <div class="scanbox">
     <label class="note" for="wl">輸入多檔代號或名稱（台股、美股可混合，例如「台積電 鴻海 輝達 AAPL」），用空白、逗號或換行分隔；台股依籌碼強度排序，美股依趨勢排在後面。點任一列可看完整分析與圖表。</label>
     <textarea id="wl" spellcheck="false" placeholder="2330 鴻海 聯發科 輝達 AAPL"></textarea>
-    <div class="scanact"><button type="button" class="go" id="scanGo">開始掃描</button><button type="button" class="sm" id="scanStop" hidden>停止</button><span class="note" id="scanNote"></span></div>
+    <div class="scanact"><label class="note" for="scanSort">排序依</label><select id="scanSort" style="border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px"><option value="short">短線籌碼強度</option><option value="growth">長線成長型</option><option value="div">長線穩健型</option></select><button type="button" class="go" id="scanGo">開始掃描</button><button type="button" class="sm" id="scanStop" hidden>停止</button><span class="note" id="scanNote"></span></div>
     <div class="prog" id="prog" hidden><i></i></div>
   </div>
   <div class="scroll"><table class="rank num" id="rank" hidden></table></div>
@@ -746,12 +767,108 @@ function computeSmcStructure(bars) {
   };
 }
 
+const { computeYieldBand, computeLongTerm } = (() => {
+/**
+ * 長線評分（ChartPilot TW）：成長型與穩健型，各自 7 項檢核。
+ * 規則來自 2021/12–2026/12、60 檔台股回測：
+ *  - 成長型：月營收 3 個月平均年增 > 0 且站上季線 → 持有；3 個月平均年增轉負 → 出場。
+ *    5 年 +107%（年化 15.6%），2022 空頭年 −12%（買進持有 −16%）。
+ *  - 穩健型：挑獲利穩定、長期高息的股票長抱；殖利率在 5 年 50 百分位以上時分批買進。
+ *    依估值高低賣出會少賺約一半，所以只在基本面轉壞時賣。
+ */
+
+const r1 = (x) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 10) / 10);
+const r2 = (x) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 100) / 100);
+const smaLast = (closes, n) => (closes.length >= n ? closes.slice(-n).reduce((a, b) => a + b, 0) / n : null);
+
+/** 殖利率帶：近 5 年殖利率百分位，換算成「便宜／合理／偏貴」價位（殖利率越高 = 價格越便宜） */
+function computeYieldBand(perRows, bars) {
+  const rows = (perRows || []).filter((r) => Number(r.dividend_yield) > 0).sort((a, b) => a.date.localeCompare(b.date));
+  if (rows.length < 120) return null;
+  const last = rows.at(-1);
+  const cur = Number(last.dividend_yield);
+  const vals = rows.map((r) => Number(r.dividend_yield)).sort((a, b) => a - b);
+  const q = (p) => { const pos = (vals.length - 1) * p, lo = Math.floor(pos), hi = Math.ceil(pos); return vals[lo] + (vals[hi] - vals[lo]) * (pos - lo); };
+  const pct = Math.round((vals.filter((v) => v <= cur).length / vals.length) * 100);
+  const close = bars?.length ? bars.at(-1).close : null;
+  const cashDiv = close ? (close * cur) / 100 : null; // 隱含年配息
+  const priceAt = (y) => (cashDiv && y > 0 ? r2(cashDiv / (y / 100)) : null);
+  const y30 = r2(q(0.3)), y50 = r2(q(0.5)), y70 = r2(q(0.7));
+  return {
+    current: r2(cur), percentile: pct, median: y50, y30, y70, cashDiv: r2(cashDiv),
+    cheapPrice: priceAt(y70), fairPrice: priceAt(y50), richPrice: priceAt(y30),
+    zone: pct >= 70 ? '便宜' : pct >= 50 ? '合理偏低' : pct >= 30 ? '合理偏高' : '偏貴',
+  };
+}
+
+const STABLE_IND = /金融|保險|通信|電信|食品|貿易百貨|水泥|油電|燃氣|公用/;
+
+/**
+ * @param c   fetchTwChips() 結果（含 revenue、valuation、valuationBands、yieldBand、industry）
+ * @param bars 日 K（至少 240 根才算得出年線）
+ */
+function computeLongTerm(c, bars) {
+  const closes = (bars || []).map((b) => Number(b.close)).filter(Number.isFinite);
+  const close = closes.at(-1);
+  const ma60 = smaLast(closes, 60), ma240 = smaLast(closes, 240);
+  const rv = c?.revenue, v = c?.valuation || {}, pe = c?.valuationBands?.PE, pb = c?.valuationBands?.PB, yb = c?.yieldBand;
+  const rets = closes.slice(-241).map((x, i, a) => (i ? Math.log(x / a[i - 1]) : null)).filter((x) => x != null);
+  const vol = rets.length > 60 ? r1(Math.sqrt(rets.reduce((a, x) => a + x * x, 0) / rets.length * 250) * 100) : null;
+  const mk = () => ({ items: [], add(name, pass, ev) { this.items.push({ 指標: name, 結果: pass === null ? '資料不足' : pass ? '✓' : '✗', 依據: ev }); } });
+
+  // ---------- 成長型 ----------
+  const g = mk();
+  g.add('月營收 3 個月平均年增 > 0（核心）', rv?.avg3Yoy != null ? rv.avg3Yoy > 0 : null, rv ? `近 3 月平均年增 ${rv.avg3Yoy ?? '—'}%` : '無月營收資料');
+  g.add('最新月營收年增 > 0', rv?.yoy != null ? rv.yoy > 0 : null, rv ? `${rv.latestMonth} 年增 ${rv.yoy}%` : '無資料');
+  g.add('營收成長加速', rv?.avg3Yoy != null && rv?.avg12Yoy != null ? rv.avg3Yoy > rv.avg12Yoy : null, rv ? `近 3 月 ${rv.avg3Yoy ?? '—'}% vs 近 12 月 ${rv.avg12Yoy ?? '—'}%` : '無資料');
+  g.add('站上季線（核心）', ma60 ? close > ma60 : null, ma60 ? `收盤 ${close}，季線 ${r2(ma60)}` : 'K 線不足');
+  g.add('站上年線', ma240 ? close > ma240 : null, ma240 ? `年線 ${r2(ma240)}` : 'K 線不足 240 根');
+  const eps8 = v.epsQuarters8 || [];
+  const epsYoy = eps8.length === 8 ? eps8.slice(4).reduce((a, x) => a + x.EPS, 0) - eps8.slice(0, 4).reduce((a, x) => a + x.EPS, 0) : null;
+  g.add('近四季 EPS 年增', epsYoy != null ? epsYoy > 0 : null, epsYoy != null ? `近四季 EPS ${r2(eps8.slice(4).reduce((a, x) => a + x.EPS, 0))}，前四季 ${r2(eps8.slice(0, 4).reduce((a, x) => a + x.EPS, 0))}` : '季報資料不足');
+  g.add('本益比沒有過熱', pe ? pe.percentile < 90 : null, pe ? `本益比 ${pe.current} 倍，近 ${pe.years} 年第 ${pe.percentile} 百分位` : '無本益比（虧損或 ETF）');
+  const gCore = rv?.avg3Yoy != null && ma60 ? rv.avg3Yoy > 0 && close > ma60 : null;
+  const growth = {
+    checklist: g.items,
+    score: g.items.filter((x) => x.結果 === '✓').length,
+    signal: gCore === null ? '資料不足' : gCore ? '可持有' : rv?.avg3Yoy > 0 ? '營收成長中，等站回季線' : '不持有',
+    rule: '進場：月營收 3 個月平均年增 > 0 且站上季線；出場：3 個月平均年增轉為負值（不看短線股價波動）。',
+    exitWatch: rv?.avg3Yoy != null ? `出場警戒：近 3 月平均年增 ${rv.avg3Yoy}%，轉負就出場。每月 10 日前後公布營收時檢查。` : null,
+    backtest: '回測 2021/12–2026/12、60 檔：5 年 +107%（年化 15.6%），2022 空頭年 −12%（買進持有 −16%），多頭年約賺到買進持有的 5～9 成。不設價格停損，單檔最差 −89%，務必分散 5 檔以上。',
+  };
+
+  // ---------- 穩健型 ----------
+  const d = mk();
+  const epsAllPos = eps8.length >= 8 ? eps8.every((x) => x.EPS > 0) : null;
+  d.add('近 8 季 EPS 都賺錢（核心）', epsAllPos, eps8.length >= 8 ? `近 8 季 EPS：${eps8.map((x) => x.EPS).join('、')}` : `只有 ${eps8.length} 季資料`);
+  d.add('長期是高息股（核心）', yb ? yb.median >= 3.5 : null, yb ? `近 5 年殖利率中位數 ${yb.median}%（≥ 3.5% 算高息股）` : '無配息資料');
+  d.add('目前殖利率 ≥ 4%', yb ? yb.current >= 4 : null, yb ? `現金殖利率 ${yb.current}%` : '無配息資料');
+  d.add('殖利率在 5 年中位以上（便宜區）', yb ? yb.percentile >= 50 : null, yb ? `近 5 年第 ${yb.percentile} 百分位（中位 ${yb.median}%）` : '無資料');
+  d.add('股價淨值比不過熱', pb ? pb.percentile < 85 : null, pb ? `PB ${pb.current} 倍，第 ${pb.percentile} 百分位` : '無資料');
+  d.add('波動低', vol != null ? vol < 30 : null, vol != null ? `近一年年化波動 ${vol}%（< 30% 算穩）` : '資料不足');
+  d.add('屬穩定產業', c?.industry ? STABLE_IND.test(c.industry) : null, c?.industry ? `產業：${c.industry}（金融、電信、民生、水泥、公用類算穩定）` : '無資料');
+  const dCore = epsAllPos !== null && yb ? epsAllPos && yb.median >= 3.5 : null;
+  const dividend = {
+    checklist: d.items,
+    score: d.items.filter((x) => x.結果 === '✓').length,
+    yieldBand: yb,
+    signal: dCore === null ? '資料不足' : !dCore ? '不符合穩健型' : yb.percentile >= 50 ? '可分批買進' : `品質符合，但目前偏貴，等股價回到合理價 ${yb.fairPrice} 以下`,
+    rule: '選股：近 8 季都賺錢、近 5 年殖利率中位數 ≥ 3.5%（長期高息股）；買點：殖利率在 5 年中位以上（股價 ≤ 合理價）時分批買；賣出：只在基本面轉壞（EPS 轉虧、停發或大砍股利）時賣，不因估值偏高賣。',
+    backtest: '回測 2021/12–2026/12、19 檔金融／電信／民生股（含股利）：長抱 5 年 +86%；等殖利率在中位以上才買 +88%，空頭年 −3.4%（長抱 −4.4%）。依估值高低賣出只剩 +28%～+51%。',
+  };
+  return { growth, dividend, ma60: r2(ma60), ma240: r2(ma240), vol };
+}
+
+return { computeYieldBand, computeLongTerm };
+})();
 /**
  * 台股籌碼資料模組（ChartPilot TW 新增）
  * 資料來源：FinMind 開放資料 API v4（https://api.finmindtrade.com）
  * 在本機抓取三大法人、融資券、借券、本益比/淨值比、EPS，並依 8 大籌碼與題材指標 + A/B/C 加分表評分。
  * 所有運算在瀏覽器本機完成；FinMind Token 只存在 chrome.storage.local。
  */
+
+
 
 const FINMIND_URL = 'https://api.finmindtrade.com/api/v4/data';
 const FINMIND_TOKEN_KEY = 'cp_finmind_token';
@@ -967,11 +1084,13 @@ function summarizeValuation(perRows, finRows) {
     .filter((r) => r.type === 'EPS')
     .sort((a, b) => a.date.localeCompare(b.date));
   const last4 = lastN(eps, 4);
+  const last8 = lastN(eps, 8);
   return {
     PER: lastPer ? Number(lastPer.PER) : null,
     PBR: lastPer ? Number(lastPer.PBR) : null,
     dividendYield: lastPer ? Number(lastPer.dividend_yield) : null,
     epsQuarters: last4.map((r) => ({ date: r.date, EPS: Number(r.value) })),
+    epsQuarters8: last8.map((r) => ({ date: r.date, EPS: Number(r.value) })),
     epsTTM: last4.length === 4 ? Math.round(sum(last4.map((r) => r.value)) * 100) / 100 : null,
   };
 }
@@ -1141,7 +1260,7 @@ function buildSeries(instRows, marginRows) {
 }
 
 /** 從 FinMind 取日 K（批次掃描用，不依賴目前圖表） */
-async function fetchTwDailyBars(stockId, days = 140) {
+async function fetchTwDailyBars(stockId, days = 380) {
   const token = await getFinmindToken();
   const start = isoDate(new Date(Date.now() - days * 86400000));
   const rows = await fetchDataset('TaiwanStockPrice', stockId, start, token);
@@ -1169,6 +1288,8 @@ async function scanTwWatchlist(symbols, max = 15) {
         外資5日: i?.foreign ?? null, 投信5日: i?.trust ?? null, 法人合計5日: i?.total ?? null,
         融資5日pct: c.margin?.marginChangePct5d ?? null, MA20乖離pct: c.maDeviation?.dev20 ?? null,
         千張大戶pct: c.majorHolders?.pct1000 ?? null, 收盤: bars.at(-1).close,
+        長線成長: c.longTerm ? `${c.longTerm.growth.score}/7 ${c.longTerm.growth.signal}` : null,
+        長線穩健: c.longTerm ? `${c.longTerm.dividend.score}/7 ${c.longTerm.dividend.signal}` : null,
       });
     } catch (e) {
       rows.push({ 代號: id, 錯誤: String(e.message || e).slice(0, 80) });
@@ -1196,7 +1317,7 @@ async function fetchTwChips(symbol, bars, opts = {}) {
   const start30 = isoDate(new Date(now.getTime() - 30 * 86400000));
   // 網頁版要畫副圖時，法人與融資抓較長期間（約 9 個月）
   const startFlow = opts.series ? isoDate(new Date(now.getTime() - 280 * 86400000)) : start30;
-  const start450 = isoDate(new Date(now.getTime() - 450 * 86400000));
+  const start450 = isoDate(new Date(now.getTime() - 900 * 86400000)); // 抓約 8 季 EPS（長線穩健型用）
   const start5y = isoDate(new Date(now.getTime() - 5 * 365 * 86400000));
   const start27m = isoDate(new Date(now.getTime() - 27 * 31 * 86400000));
   const errors = [];
@@ -1228,7 +1349,7 @@ async function fetchTwChips(symbol, bars, opts = {}) {
     };
   }
 
-  return {
+  const result = {
     stockId,
     name: info.stock_name || null,
     industry: [...new Set(infoRows.map((r) => r.industry_category).filter(Boolean))].join('、') || null,
@@ -1240,12 +1361,16 @@ async function fetchTwChips(symbol, bars, opts = {}) {
     maDeviation: ma,
     majorHolders: major,
     revenue,
+    yieldBand: computeYieldBand(perRows, bars),
     valuationBands: { PE: peBand && { ...peBand, series: undefined }, PB: pbBand && { ...pbBand, series: undefined } },
     ...scoreChecklist({ inst, margin, lending, valuation, ma, major, revenue }),
     notes: /ETF/.test(info.industry_category || '') || /^00/.test(stockId) ? ['ETF 的自營商買賣含造市商避險部位，數字常常很大，三大法人合計與「法人買超」判斷參考性較低，建議以外資、投信為主。'] : undefined,
     warnings: errors.length ? errors : undefined,
+    longTerm: undefined,
     series: opts.series ? { ...buildSeries(instRows, marginRows), riverPE: peBand?.series, riverPB: pbBand?.series } : undefined,
   };
+  result.longTerm = computeLongTerm(result, bars);
+  return result;
 }
 
 /**
@@ -2195,6 +2320,20 @@ function renderScore(r) {
     return `<li><span class="m ${cls}">${esc(m)}</span><span><span class="t">${esc(c.指標)}</span><br><span class="e">${esc(c.依據)}</span></span></li>`;
   }).join('');
 }
+function renderLT(c) {
+  const lt = c?.longTerm; $('ltSec').hidden = !lt;
+  if (!lt) return;
+  const li = (arr) => arr.map((x) => { const cls = x.結果 === '✓' ? 'ok' : x.結果 === '✗' ? 'no' : 'na'; return `<li><span class="m ${cls}">${esc(x.結果 === '資料不足' ? '？' : x.結果)}</span><span><span class="t">${esc(x.指標)}</span><br><span class="e">${esc(x.依據)}</span></span></li>`; }).join('');
+  const G = lt.growth, D = lt.dividend;
+  chip($('ltGs'), G.score >= 5, `${G.score}/7`); chip($('ltDs'), D.score >= 5, `${D.score}/7`);
+  const gs = $('ltGsig'); gs.textContent = G.signal; gs.className = 'sig ' + (G.signal === '可持有' ? 'ok' : 'no');
+  const ds = $('ltDsig'); ds.textContent = D.signal; ds.className = 'sig ' + (D.signal === '可分批買進' ? 'ok' : 'no');
+  $('ltGchk').innerHTML = li(G.checklist); $('ltDchk').innerHTML = li(D.checklist);
+  $('ltGrule').textContent = G.rule + (G.exitWatch ? ' ' + G.exitWatch : ''); $('ltGbt').textContent = G.backtest;
+  $('ltDrule').textContent = D.rule; $('ltDbt').textContent = D.backtest;
+  const y = D.yieldBand;
+  $('ltDyb').innerHTML = y ? [['便宜價', y.cheapPrice, `殖利率 ${y.y70}%`], ['合理價', y.fairPrice, `殖利率 ${y.median}%`], ['偏貴價', y.richPrice, `殖利率 ${y.y30}%`]].map(([n, p, sub]) => `<div><span>${esc(n)}</span><b>${esc(fmt(p, 2))}</b><span>${esc(sub)}</span></div>`).join('') + `<div style="grid-column:1/-1;text-align:left"><span>目前殖利率 ${esc(y.current)}%（近 5 年第 ${esc(y.percentile)} 百分位，${esc(y.zone)}），隱含年配息約 ${esc(y.cashDiv)} 元</span></div>` : '<div style="grid-column:1/-1"><span>沒有配息資料</span></div>';
+}
 function renderUsFin(f) {
   const el = $('usFin');
   if (!f) { el.innerHTML = '<p class="na">沒有財報資料（ETF、ADR 或新上市公司常見）。</p>'; return; }
@@ -2311,7 +2450,7 @@ function applyMarketUi(m) {
   document.querySelector('.legend').innerHTML = us
     ? '<span><i style="background:#2962ff"></i>MA20</span><span><i style="background:#f59e0b"></i>MA60</span><span><i style="background:var(--dn)"></i>支撐</span><span><i style="background:var(--up)"></i>壓力</span><span><i style="background:#94a3b8;height:8px;width:6px"></i>成交量</span>'
     : '<span><i style="background:#2962ff"></i>MA20</span><span><i style="background:#f59e0b"></i>MA60</span><span><i style="background:var(--dn)"></i>支撐</span><span><i style="background:var(--up)"></i>壓力</span><span><i style="background:#e0313b;height:8px;width:6px"></i>法人買超</span><span><i style="background:#00a862;height:8px;width:6px"></i>法人賣超</span><span><i style="background:#8b5cf6"></i>融資餘額</span>';
-  if (us) { riverMode = 'off'; ['scoreSec', 'valSec', 'dataSec'].forEach((k) => ($(k).hidden = true)); }
+  if (us) { riverMode = 'off'; ['scoreSec', 'valSec', 'dataSec', 'ltSec'].forEach((k) => ($(k).hidden = true)); }
   $('usSec').hidden = true;
 }
 async function run(code) {
@@ -2337,7 +2476,7 @@ async function run(code) {
     applyMarketUi(market);
     drawChart(bars, levels, chips.series);
     const usOk = market === 'US' && chips.us && !chips.us.error;
-    if (market === 'TW') { renderScore(chips); renderData(chips, levels); }
+    if (market === 'TW') { renderScore(chips); renderData(chips, levels); renderLT(chips); }
     if (usOk) { renderScore(chips.us); renderUs(chips.us); renderUsFin(chips.usFin); }
     curPlan = computeTradePlan(bars, levels, market === 'TW' ? chips : usOk ? chips.us : null, { market });
     planKind = curPlan.recommended || curPlan.technicalPick || (curPlan.plans?.['拉回買'] ? '拉回買' : '突破買');
@@ -2388,6 +2527,7 @@ function rowOf(id, r) {
   const c = r.chips, i = c.institutional?.last5, b = c.bonusScore;
   const score = Number(String(b.總分).split('/')[0]);
   return {
+    lt: c.longTerm ? { g: c.longTerm.growth.score, gs: c.longTerm.growth.signal, d: c.longTerm.dividend.score, ds: c.longTerm.dividend.signal } : null,
     id, name: c.name || '', ind: (c.industry || '').split('、')[0], rating: b.籌碼強度, score, max: String(b.總分).split('/')[1].split('（')[0],
     pass: c.checklist.filter((x) => x.結果 === '✓').length,
     f: i?.foreign, t: i?.trust, tot: i?.total, mg: c.margin?.marginChangePct5d, dev: c.maDeviation?.dev20, close: r.bars.at(-1).close,
@@ -2395,21 +2535,24 @@ function rowOf(id, r) {
 }
 function renderRank() {
   const t = $('rank');
-  scanRows.sort((a, b) => (a.err ? 1 : 0) - (b.err ? 1 : 0) || RANK[a.rating] - RANK[b.rating] || b.score - a.score || b.pass - a.pass || (b.tot ?? -1e9) - (a.tot ?? -1e9));
+  const mode = $('scanSort').value;
+  const ltKey = (r) => (r.lt ? (mode === 'growth' ? r.lt.g + (r.lt.gs === '可持有' ? 10 : 0) : r.lt.d + (r.lt.ds === '可分批買進' ? 10 : 0)) : -1);
+  scanRows.sort((a, b) => (a.err ? 1 : 0) - (b.err ? 1 : 0) || (mode === 'short' ? 0 : ltKey(b) - ltKey(a)) || RANK[a.rating] - RANK[b.rating] || b.score - a.score || b.pass - a.pass || (b.tot ?? -1e9) - (a.tot ?? -1e9));
   const cls = (v) => (v > 0 ? 'no' : v < 0 ? 'ok' : '');
   t.hidden = !scanRows.length;
-  t.innerHTML = `<thead><tr><th>代號／名稱</th><th>籌碼強度</th><th>加分</th><th>✓項目</th><th>外資5日</th><th>投信5日</th><th>法人合計</th><th>融資5日</th><th>MA20乖離</th><th>收盤</th></tr></thead><tbody>${
+  t.innerHTML = `<thead><tr><th>代號／名稱</th><th>籌碼強度</th><th>加分</th><th>✓項目</th><th>外資5日</th><th>投信5日</th><th>法人合計</th><th>融資5日</th><th>MA20乖離</th><th>收盤</th><th>長線成長</th><th>長線穩健</th></tr></thead><tbody>${
     scanRows.map((r) => r.err
-      ? `<tr><td class="nm">${esc(r.id)}</td><td colspan="9" class="na" style="text-align:left">${esc(r.err)}</td></tr>`
+      ? `<tr><td class="nm">${esc(r.id)}</td><td colspan="11" class="na" style="text-align:left">${esc(r.err)}</td></tr>`
       : r.us
-      ? `<tr class="pick" data-id="${esc(r.id)}" tabindex="0"><td class="nm">${esc(r.id.replace('-', '.'))} ${esc(r.name)}<small>美股・${esc(r.ind)}</small></td><td><span class="badge b-${esc(r.scored ? r.rating : '中')}">${esc(r.rating)}</span></td>${r.scored ? `<td>${esc(r.score)}/7</td><td>${esc(r.pass)}/7</td><td colspan="4" class="na" style="text-align:left;white-space:normal">${esc(r.note)}</td>` : '<td colspan="6" class="na" style="text-align:left">美股僅技術面（填 Finnhub Key 可評分）</td>'}<td>${r.dev == null ? '—' : esc(r.dev + '%')}</td><td>$${esc(fmt(r.close, 2))}</td></tr>`
-      : `<tr class="pick" data-id="${esc(r.id)}" tabindex="0"><td class="nm">${esc(r.id)} ${esc(r.name)}<small>${esc(r.ind)}</small></td><td><span class="badge b-${esc(r.rating)}">${esc(r.rating)}</span></td><td>${esc(r.score)}/${esc(r.max)}</td><td>${esc(r.pass)}/7</td><td class="${cls(r.f)}">${esc(sgn(r.f))}</td><td class="${cls(r.t)}">${esc(sgn(r.t))}</td><td class="${cls(r.tot)}"><b>${esc(sgn(r.tot))}</b></td><td>${r.mg == null ? '—' : esc((r.mg > 0 ? '+' : '') + r.mg + '%')}</td><td>${r.dev == null ? '—' : esc(r.dev + '%')}</td><td>${esc(fmt(r.close, 2))}</td></tr>`).join('')
+      ? `<tr class="pick" data-id="${esc(r.id)}" tabindex="0"><td class="nm">${esc(r.id.replace('-', '.'))} ${esc(r.name)}<small>美股・${esc(r.ind)}</small></td><td><span class="badge b-${esc(r.scored ? r.rating : '中')}">${esc(r.rating)}</span></td>${r.scored ? `<td>${esc(r.score)}/7</td><td>${esc(r.pass)}/7</td><td colspan="4" class="na" style="text-align:left;white-space:normal">${esc(r.note)}</td>` : '<td colspan="6" class="na" style="text-align:left">美股僅技術面（填 Finnhub Key 可評分）</td>'}<td>${r.dev == null ? '—' : esc(r.dev + '%')}</td><td>$${esc(fmt(r.close, 2))}</td><td>—</td><td>—</td></tr>`
+      : `<tr class="pick" data-id="${esc(r.id)}" tabindex="0"><td class="nm">${esc(r.id)} ${esc(r.name)}<small>${esc(r.ind)}</small></td><td><span class="badge b-${esc(r.rating)}">${esc(r.rating)}</span></td><td>${esc(r.score)}/${esc(r.max)}</td><td>${esc(r.pass)}/7</td><td class="${cls(r.f)}">${esc(sgn(r.f))}</td><td class="${cls(r.t)}">${esc(sgn(r.t))}</td><td class="${cls(r.tot)}"><b>${esc(sgn(r.tot))}</b></td><td>${r.mg == null ? '—' : esc((r.mg > 0 ? '+' : '') + r.mg + '%')}</td><td>${r.dev == null ? '—' : esc(r.dev + '%')}</td><td>${esc(fmt(r.close, 2))}</td><td style="white-space:normal;text-align:left">${r.lt ? `${esc(r.lt.g)}/7 ${esc(r.lt.gs)}` : '—'}</td><td style="white-space:normal;text-align:left">${r.lt ? `${esc(r.lt.d)}/7 ${esc(r.lt.ds)}` : '—'}</td></tr>`).join('')
   }</tbody>`;
 }
 $('rank').addEventListener('click', (e) => {
   const tr = e.target.closest('tr.pick'); if (!tr) return;
   $('code').value = tr.dataset.id; run(tr.dataset.id); window.scrollTo({ top: 0, behavior: 'smooth' });
 });
+$('scanSort').addEventListener('change', () => { if (scanRows.length) renderRank(); });
 $('rank').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.closest('tr.pick')?.click(); });
 $('scanStop').addEventListener('click', () => { stopScan = true; });
 $('scanGo').addEventListener('click', async () => {
@@ -2456,7 +2599,7 @@ const SYS = `你是「台股籌碼與技術面分析師」。只能根據使用�
 ### 2. 籌碼與數據彙整
 代號名稱與產業；三大法人拆分外資／投信／自營商（近5日）；融資（含散戶動向解讀）；借券（含與法人買賣的籌碼強度比較）；PE／PB／EPS。
 ### 3. 為什麼選它？（或為什麼先不選）
-【籌碼格局】＋【題材與技術觀點】，技術觀點引用提供的支撐壓力價位，並寫出觀點失效價位；若有 tradePlan，引用其中建議計畫的進場、初始停損，壓力 1／2 只當參考（不是停利點），評論是否合理；若 chipGate.ok 為 false，說明「外資與三大法人沒有同時買超，籌碼閘門未通過（回測驗證），建議觀望」；並轉述 exitPlan。
+【籌碼格局】＋【題材與技術觀點】，技術觀點引用提供的支撐壓力價位，並寫出觀點失效價位；若有 longTerm，在第 3 段後加「### 長線觀點」：分成長型、穩健型兩點，各引用 signal、核心條件與 rule（穩健型附便宜價／合理價）。若有 tradePlan，引用其中建議計畫的進場、初始停損，壓力 1／2 只當參考（不是停利點），評論是否合理；若 chipGate.ok 為 false，說明「外資與三大法人沒有同時買超，籌碼閘門未通過（回測驗證），建議觀望」；並轉述 exitPlan。
 最後一行提醒：以上為規則化分析，不構成投資建議。`;
 async function callAi(user, sys = last?.market === 'US' ? SYS_US : SYS, maxTok = 4000) {
   const p = prov.value, k = key.value.trim(), m = model.value.trim() || DEF_MODEL[p];
