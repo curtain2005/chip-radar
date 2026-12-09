@@ -189,11 +189,18 @@ th:first-child,td:first-child{text-align:left}
 .ip ul.sg{margin:0;padding-left:20px;line-height:1.75;font-size:15px}
 .ip ul.sg small{color:var(--mute);margin-left:6px}
 .ip ul.sg .k{font-size:12px;border:1px solid var(--up);color:var(--up);border-radius:6px;padding:0 5px;margin-left:6px}
+.ip .vsub{font:400 13px "Noto Sans TC",sans-serif;color:var(--mute);margin-left:6px}
+.ip .vs{border-left:3px solid var(--line);padding:6px 0 6px 12px;margin:8px 0;line-height:1.7;font-size:15px}
+.ip .vs.up{border-color:var(--up)}.ip .vs.dn{border-color:var(--dn)}
+.ip .vs b{display:block}.ip .vs small{color:var(--mute);display:block}
+.ip .vnone{color:var(--mute);font-size:14px;margin:4px 0}
 </style>
 <section class="band ip" id="ipSec" hidden>
   <h2>籌碼解讀 <span class="chip" id="ipAsOf"></span></h2>
   <ol id="ipPts"></ol>
   <div class="vd" id="ipVd"></div>
+  <h4>量價訊號 <small class="vsub">只列回測有效的 4 條口訣</small></h4>
+  <div id="ipVol"></div>
   <h4>接下來要看的訊號</h4>
   <ul class="sg" id="ipSg"></ul>
   <p class="note" id="ipNote"></p>
@@ -875,6 +882,44 @@ function shareSummary(rows) {
   return { date: r.at(-1).date, ratio: now, chg20: Math.round((now - base) * 100) / 100, chg5: Math.round((now - b5) * 100) / 100, days: Math.min(20, r.length - 1) };
 }
 
+
+/**
+ * 量價訊號：只放回測（2023/12–2026/09、60 檔台股）有效的 4 條口訣
+ * 3 低位放量、8 頂部放量下跌、9 頂部無量下跌、10 底部價量齊揚
+ * 檢查最近 10 個交易日，回傳每條最近一次出現的日期
+ */
+const VOL_STATS = {
+  3: '回測中之後 20 日平均 +3.7%、上漲機率 59%（低檔平常只有 +1.4%）',
+  8: '回測中之後 60 日內創新高的機率只有 59%（高檔平常 86%），反彈容易卡在前高',
+  9: '回測中之後 60 日內創新高的機率 83%，20 日平均 +7.7%、上漲機率 64%，是 10 條口訣裡最準的一條',
+  10: '回測中之後 20 日平均 +3.8%、60 日 +6.1%（低檔平常 +1.4%／+2.7%），但 5 日內常先拉回',
+};
+function volumeSignals(bars) {
+  const b = (bars || []).filter((x) => x.volume > 0);
+  const n = b.length;
+  if (n < 130) return null;
+  const hits = {};
+  for (let i = n - 10; i < n; i++) {
+    const ma20v = b.slice(i - 20, i).reduce((a, x) => a + x.volume, 0) / 20;
+    if (!ma20v) continue;
+    const win = b.slice(i - 119, i + 1); const hi = Math.max(...win.map((x) => x.high)), lo = Math.min(...win.map((x) => x.low));
+    const pos = hi > lo ? (b[i].close - lo) / (hi - lo) : 0.5;
+    const w2 = b.slice(i - 122, i - 2); const H2 = Math.max(...w2.map((x) => x.high)), L2 = Math.min(...w2.map((x) => x.low));
+    const prevPos = H2 > L2 ? (b[i - 3].close - L2) / (H2 - L2) : 0.5;
+    const r3 = b[i].close / b[i - 3].close - 1, r5 = b[i].close / b[i - 5].close - 1;
+    const vr = b[i].volume / ma20v, vr3 = (b[i].volume + b[i - 1].volume + b[i - 2].volume) / 3 / ma20v;
+    const vr5 = b.slice(i - 4, i + 1).reduce((a, x) => a + x.volume, 0) / 5 / ma20v;
+    const md = mdOf(b[i].time);
+    const r = (x) => Math.round(x * 10) / 10;
+    if (pos <= 0.2 && vr > 2) hits[3] = { k: 3, date: md, title: '低位放量，後勢看漲', why: `${md} 股價在近半年低檔區，成交量放大到 20 日均量的 ${r(vr)} 倍。` };
+    if (prevPos >= 0.9 && r3 < -0.03 && vr3 > 1.5) hits[8] = { k: 8, date: md, title: '頂部放量下跌，後勢難創新高', why: `${md} 從高檔 3 天跌 ${r(-r3 * 100)}%，期間均量是平常的 ${r(vr3)} 倍，比較像有人在出貨。`, level: hi };
+    if (prevPos >= 0.9 && r3 < -0.03 && vr3 < 0.8) hits[9] = { k: 9, date: md, title: '頂部無量下跌，後勢還會創新高', why: `${md} 從高檔 3 天跌 ${r(-r3 * 100)}%，但均量只有平常的 ${r(vr3)} 倍，比較像洗盤而不是出貨。`, level: hi };
+    if (pos <= 0.35 && r5 > 0.03 && vr5 >= 1.2 && vr5 <= 2) hits[10] = { k: 10, date: md, title: '底部價量齊揚，趨勢成型', why: `${md} 低檔區 5 天漲 ${r(r5 * 100)}%，成交量溫和放大到平常的 ${r(vr5)} 倍（不是爆量）。` };
+  }
+  const list = Object.values(hits).map((h) => ({ ...h, stat: VOL_STATS[h.k], tone: h.k === 8 ? 'dn' : 'up' }));
+  return { list, checked: '最近 10 個交易日' };
+}
+
 /**
  * 主函式
  * @param {object} p { id, name, days(法人逐日), revenue, margin, bars, peers:[{id,name,...flowSummary}], theme, share, now }
@@ -958,6 +1003,14 @@ function computeInterpretation(p) {
     points.push({ title, body: body + shTxt });
   }
 
+  // ---- 量價訊號 ----
+  const vol = volumeSignals(bars);
+  if (vol) for (const h of vol.list) {
+    const tick = (x) => (x >= 1000 ? Math.round(x / 5) * 5 : x >= 100 ? Math.round(x * 2) / 2 : Math.round(x * 100) / 100);
+    if (h.k === 8) signals.push({ text: `反彈能否帶量突破前高 ${tick(h.level)}（頂部放量下跌後，回測中只有 59% 會再創新高）`, note: `訊號日 ${h.date}` });
+    if (h.k === 9) signals.push({ text: `量縮回檔後，能否重新放量挑戰前高 ${tick(h.level)}`, note: `訊號日 ${h.date}` });
+  }
+
   // ---- 結論 ----
   const f = me.foreign5, t = me.trust5;
   let verdict, tone;
@@ -978,6 +1031,10 @@ function computeInterpretation(p) {
   else if (tone === 'up') summary += '量價與籌碼配合，可以搭配下方交易計畫找進場點。';
   else if (tone === 'dn') summary += '先等籌碼止穩再考慮。';
   else summary += '等方向更明確再行動。';
+
+  if (vol?.list.some((h) => h.k === 8)) summary += '量價上也出現「頂部放量下跌」，短期要提防做頭。';
+  else if (vol?.list.some((h) => h.k === 9) && tone !== 'up') summary += '不過量價上是「頂部無量下跌」，回測中這種回檔多半會再創新高，比較像洗盤。';
+  else if (vol?.list.some((h) => h.k === 3 || h.k === 10) && tone === 'dn') summary += '量價上已出現低檔買盤進場的訊號，可以留意止跌。';
 
   // ---- 接下來要看的訊號 ----
   if (t < 0) {
@@ -1007,7 +1064,7 @@ function computeInterpretation(p) {
 
   return {
     asOf: days.at(-1).date, theme: theme || null, priceChange5d: pc5,
-    points, verdict, tone, summary, signals,
+    points, verdict, tone, summary, signals, volume: vol,
     note: (theme ? `族群比較用自建清單（${theme}），` : '這檔不在自建族群清單內，所以沒有比較族群；') + '新聞面（訂單、產品、法說會）不在這裡，請用下方 AI 分析補充。',
   };
 }
@@ -1513,7 +1570,7 @@ async function fetchTwDailyBars(stockId, days = 380) {
   const rows = await fetchDataset('TaiwanStockPrice', stockId, start, token);
   return rows
     .filter((r) => Number(r.close) > 0)
-    .map((r) => ({ time: Math.floor(Date.parse(r.date + 'T00:00:00Z') / 1000), open: +r.open, high: +r.max, low: +r.min, close: +r.close }));
+    .map((r) => ({ time: Math.floor(Date.parse(r.date + 'T00:00:00Z') / 1000), open: +r.open, high: +r.max, low: +r.min, close: +r.close, volume: +r.Trading_Volume }));
 }
 
 /** 觀察名單批次掃描：回傳精簡排行（依籌碼強度、加分、法人合計排序） */
@@ -2596,6 +2653,10 @@ function renderIp(c) {
   const n = (x) => `<td class="${x > 0 ? 'u' : x < 0 ? 'd' : ''}">${x > 0 ? '+' : ''}${esc(Math.round(x).toLocaleString('en-US'))}</td>`;
   $('ipPts').innerHTML = ip.points.map((p, i) => `<li><h3><b>${i + 1}.</b>${esc(p.title)}</h3><p>${esc(p.body)}</p>${p.table ? `<table class="pt"><tr><th>近 5 日（張）</th><th>外資</th><th>投信</th></tr>${p.table.map((r) => `<tr class="${r.self ? 'me' : ''}"><td>${esc(r.name)} <small>${esc(r.id)}</small></td>${n(r.foreign5)}${n(r.trust5)}</tr>`).join('')}</table>` : ''}</li>`).join('');
   $('ipVd').innerHTML = `<b>結論：</b><b class="${ip.tone}">${esc(ip.verdict)}。</b> ${esc(ip.summary)}`;
+  const v = ip.volume;
+  $('ipVol').innerHTML = !v ? '<p class="vnone">K 線資料不足半年，無法判斷量價訊號。</p>'
+    : v.list.length ? v.list.map((h) => `<div class="vs ${h.tone}"><b>${esc(h.title)}</b>${esc(h.why)}<small>${esc(h.stat)}</small></div>`).join('')
+    : `<p class="vnone">${esc(v.checked)}沒有出現這 4 種量價訊號（低位放量、頂部放量下跌、頂部無量下跌、底部價量齊揚）。</p>`;
   $('ipSg').innerHTML = ip.signals.map((s) => `<li>${esc(s.text)}${s.key ? '<span class="k">最關鍵</span>' : ''}<small>${esc(s.note || '')}</small></li>`).join('');
   $('ipNote').textContent = ip.note;
 }
