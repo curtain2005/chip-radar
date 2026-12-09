@@ -2596,7 +2596,7 @@ function renderWatch() {
   $('wlInfo').textContent = list.length ? `${list.length} 檔` : '';
   $('wlist').innerHTML = list.map((x) => {
     const q = quotes[x.market + x.id];
-    const px = q ? `<span class="px ${q.chg > 0 ? 'u' : q.chg < 0 ? 'd' : ''}">${esc(fmt(q.close, 2))} ${q.chg > 0 ? '+' : ''}${esc(q.chg.toFixed(2))}%</span>` : '<span class="px">…</span>';
+    const px = q?.fail ? '<span class="px">—</span>' : q ? `<span class="px ${q.chg > 0 ? 'u' : q.chg < 0 ? 'd' : ''}">${esc(fmt(q.close, 2))} ${q.chg > 0 ? '+' : ''}${esc(q.chg.toFixed(2))}%</span>` : '<span class="px">…</span>';
     return `<div class="wi" role="button" tabindex="0" data-id="${esc(x.id)}" data-m="${esc(x.market)}"><b>${esc(x.id.replace('-', '.'))}</b><small>${esc(x.name)}</small>${px}<button type="button" class="x" aria-label="移除 ${esc(x.id)}" data-rm="1">✕</button></div>`;
   }).join('');
 }
@@ -2608,10 +2608,10 @@ async function loadQuotes() {
       try {
         const us = x.market === 'US';
         const rows = (await fetchDataset(us ? 'USStockPrice' : 'TaiwanStockPrice', x.id, dstr(14), tok)).filter((r) => Number(us ? r.Close : r.close) > 0);
-        if (rows.length < 2) return;
+        if (rows.length < 2) { quotes[x.market + x.id] = { fail: true }; return; }
         const c = Number(us ? rows.at(-1).Close : rows.at(-1).close), p = Number(us ? rows.at(-2).Close : rows.at(-2).close);
         quotes[x.market + x.id] = { close: c, chg: ((c - p) / p) * 100 };
-      } catch {}
+      } catch { quotes[x.market + x.id] = { fail: true }; }
     }));
     renderWatch();
   }
