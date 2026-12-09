@@ -2497,7 +2497,11 @@ async function run(code) {
     codeIn.value = id.replace('-', '.');
     location.hash = 's' + id;
   } catch (e) {
-    st.textContent = String(e.message || e); st.className = 'status err';
+    const m = String(e.message || e);
+    st.textContent = /Failed to fetch|NetworkError|Load failed|HTTP 402|HTTP 429/i.test(m)
+      ? '暫時連不上 FinMind：多半是這個網路每小時的免費查詢次數（約 300 次）用完了，通常一小時內會恢復；在設定填入 FinMind Token 可以提高上限。也可能是網路斷線。'
+      : m;
+    st.className = 'status err';
   } finally { $('go').disabled = false; }
 }
 $('qf').addEventListener('submit', (e) => { e.preventDefault(); run($('code').value); });
