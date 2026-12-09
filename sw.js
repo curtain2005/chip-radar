@@ -1,7 +1,7 @@
 /* 台股籌碼雷達 Service Worker：讓 App 秒開、離線時仍能打開畫面。
    行情與 AI 請求一律走網路、不快取，確保資料是最新的。 */
-const CACHE = 'chip-radar-v1';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+const CACHE = 'chip-radar-v2';
+const SHELL = ['./index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 const LIB = 'https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js';
 
 self.addEventListener('install', (e) => {
@@ -16,8 +16,9 @@ self.addEventListener('fetch', (e) => {
   // 行情／AI／集保：不攔截
   if (/finmindtrade|anthropic|googleapis\.com\/v1|generativelanguage|openai|tdcc/.test(url.hostname + url.pathname)) return;
   // 主頁：網路優先（有新版就用新版），離線才用快取
-  if (e.request.mode === 'navigate' || url.pathname.endsWith('/index.html')) {
-    e.respondWith(fetch(e.request).then((r) => { const cp = r.clone(); caches.open(CACHE).then((c) => c.put('./index.html', cp)); return r; }).catch(() => caches.match('./index.html')));
+  // 主頁（含根路徑 ./）：一律先向伺服器確認最新版（no-cache），離線才用快取
+  if (e.request.mode === 'navigate' || url.origin === location.origin && (url.pathname.endsWith('/') || url.pathname.endsWith('/index.html'))) {
+    e.respondWith(fetch(url.origin + url.pathname, { cache: 'no-cache' }).then((r) => { const cp = r.clone(); caches.open(CACHE).then((c) => c.put('./index.html', cp)); return r; }).catch(() => caches.match('./index.html')));
     return;
   }
   // 圖表函式庫、字型、圖示：快取優先
