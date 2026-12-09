@@ -239,6 +239,7 @@ th:first-child,td:first-child{text-align:left}
     <div class="card"><h3>內部人動向（MSPR）</h3><div id="usIns"></div></div>
     <div class="card"><h3>EPS 與預期比較</h3><div id="usEps"></div></div>
     <div class="card"><h3>基本面</h3><div class="kv num" id="usFund"></div></div>
+    <div class="card" style="grid-column:1/-1"><h3>財報（單季）</h3><div id="usFin"><p class="na">載入中…</p></div></div>
   </div>
   <p class="note">資料來源：Finnhub 免費方案。MSPR（內部人買賣情緒）介於 -100（只賣不買）到 +100（只買不賣）；大型科技股內部人常因薪酬股票例行賣出，偏負值屬常態。</p>
 </section>
@@ -1432,7 +1433,7 @@ function positionSize(plan, capital, riskPct, opts = {}) {
   };
 }
 
-const fetchUsChips = (() => {
+const { fetchUsChips, fetchUsFinancials } = (() => {
 /**
  * 美股籌碼與基本面評分（Finnhub 免費 API）
  * 對應台股 8 大指標的精神，改用美股可取得的資料：
@@ -1561,7 +1562,74 @@ async function fetchUsChips(symbol, bars, key) {
   };
 }
 
-return fetchUsChips;
+/* ---------- 美股財報（季度） ---------- */
+const REV_RE = /^us-gaap_(Revenues|RevenueFromContractWithCustomerExcludingAssessedTax|SalesRevenueNet|RevenueFromContractWithCustomerIncludingAssessedTax)$/;
+const pickVal = (ic, re) => { const x = (ic || []).find((i) => re.test(i.concept)); return x && Number.isFinite(Number(x.value)) ? Number(x.value) : null; };
+const ITEMS = {
+  revenue: REV_RE,
+  grossProfit: /^us-gaap_GrossProfit$/,
+  operatingIncome: /^us-gaap_OperatingIncomeLoss$/,
+  netIncome: /^us-gaap_(NetIncomeLoss|ProfitLoss|NetIncomeLossAvailableToCommonStockholdersBasic)$/,
+  eps: /^us-gaap_EarningsPerShareDiluted$/,
+};
+function extract(d) {
+  const ic = d.report?.ic || [];
+  return Object.fromEntries(Object.entries(ITEMS).map(([k, re]) => [k, pickVal(ic, re)]));
+}
+
+/**
+ * 10-Q 的損益數字是「年初至今累計」，這裡依會計年度把它拆成單季：
+ * Q1 = Q1 累計；Q2 = Q2 累計 − Q1 累計；Q3 同理；Q4 = 10-K 全年 − Q3 累計。
+ */
+async function fetchUsFinancials(symbol, key) {
+  const sym = String(symbol).toUpperCase().replace('-', '.');
+  const [q, a, met] = await Promise.all([
+    fh(`/stock/financials-reported?symbol=${sym}&freq=quarterly`, key).catch(() => null),
+    fh(`/stock/financials-reported?symbol=${sym}&freq=annual`, key).catch(() => null),
+    fh(`/stock/metric?symbol=${sym}&metric=all`, key).catch(() => null),
+  ]);
+  const cum = new Map(); // `${year}-Q${n}` -> {end, vals}
+  for (const d of q?.data || []) if (d.quarter >= 1 && d.quarter <= 3) cum.set(`${d.year}-${d.quarter}`, { year: d.year, q: d.quarter, end: String(d.endDate).slice(0, 10), filed: String(d.filedDate || '').slice(0, 10), v: extract(d) });
+  for (const d of a?.data || []) cum.set(`${d.year}-4`, { year: d.year, q: 4, end: String(d.endDate).slice(0, 10), filed: String(d.filedDate || '').slice(0, 10), v: extract(d) });
+  const quarters = [];
+  for (const c of cum.values()) {
+    const prev = c.q > 1 ? cum.get(`${c.year}-${c.q - 1}`) : null;
+    if (c.q > 1 && !prev) continue; // 少了前一季累計就無法拆單季
+    const single = {};
+    for (const k of Object.keys(ITEMS)) {
+      const cur = c.v[k], p = prev ? prev.v[k] : 0;
+      single[k] = cur == null || (c.q > 1 && p == null) ? null : cur - (c.q > 1 ? p : 0);
+    }
+    if (single.eps != null) single.eps = Math.round(single.eps * 100) / 100;
+    quarters.push({ fy: c.year, fq: c.q, end: c.end, filed: c.filed, ...single });
+  }
+  quarters.sort((x, y) => y.end.localeCompare(x.end));
+  // 年增：找約一年前（±20 天）的同季
+  for (const x of quarters) {
+    const t = Date.parse(x.end) - 365 * 86400000;
+    const ly = quarters.find((y) => Math.abs(Date.parse(y.end) - t) < 20 * 86400000);
+    x.revenueYoy = ly && ly.revenue && x.revenue != null ? Math.round(((x.revenue - ly.revenue) / Math.abs(ly.revenue)) * 1000) / 10 : null;
+    x.grossMargin = x.revenue && x.grossProfit != null ? Math.round((x.grossProfit / x.revenue) * 1000) / 10 : null;
+    x.operatingMargin = x.revenue && x.operatingIncome != null ? Math.round((x.operatingIncome / x.revenue) * 1000) / 10 : null;
+    x.netMargin = x.revenue && x.netIncome != null ? Math.round((x.netIncome / x.revenue) * 1000) / 10 : null;
+  }
+  // Finnhub 指標的季度序列（通常比 SEC 申報更新得快）補上最新一季的比率
+  const s = met?.series?.quarterly || {};
+  const lastOf = (k) => (s[k] || []).slice().sort((a2, b2) => b2.period.localeCompare(a2.period))[0];
+  const latestRatios = lastOf('grossMargin') ? {
+    period: lastOf('grossMargin').period,
+    grossMargin: r1((lastOf('grossMargin')?.v ?? NaN) * 100), operatingMargin: r1((lastOf('operatingMargin')?.v ?? NaN) * 100), netMargin: r1((lastOf('netMargin')?.v ?? NaN) * 100),
+    eps: r2(lastOf('eps')?.v ?? NaN),
+  } : null;
+  const health = {
+    roeTTM: r1((lastOf('roeTTM')?.v ?? NaN) * 100), currentRatio: r2(lastOf('currentRatio')?.v ?? NaN),
+    debtToEquity: r2(lastOf('totalDebtToEquity')?.v ?? NaN), fcfMargin: r1((lastOf('fcfMargin')?.v ?? NaN) * 100),
+  };
+  if (!quarters.length && !latestRatios) return null;
+  return { quarters: quarters.slice(0, 6), latestRatios, health, note: 'SEC 10-Q／10-K，單季已由年初累計數拆算；金額單位：美元' };
+}
+
+return { fetchUsChips, fetchUsFinancials };
 })();
 
 </script>
@@ -2103,6 +2171,24 @@ function renderScore(r) {
     return `<li><span class="m ${cls}">${esc(m)}</span><span><span class="t">${esc(c.指標)}</span><br><span class="e">${esc(c.依據)}</span></span></li>`;
   }).join('');
 }
+function renderUsFin(f) {
+  const el = $('usFin');
+  if (!f) { el.innerHTML = '<p class="na">沒有財報資料（ETF、ADR 或新上市公司常見）。</p>'; return; }
+  const pc = (x) => (x == null ? '—' : (x > 0 ? '+' : '') + x + '%');
+  const pct = (x) => (x == null || Number.isNaN(x) ? '—' : x + '%');
+  const bn = (x) => (x == null ? '—' : (x / 1e8).toLocaleString('en-US', { maximumFractionDigits: 1 }));
+  const q = f.quarters || [];
+  const mx = Math.max(1, ...q.map((x) => Math.abs(x.revenue || 0)));
+  const rows = q.map((x) => `<tr><td>FY${esc(String(x.fy).slice(2))} Q${esc(x.fq)}<small style="display:block;color:var(--mute);font-size:11px">${esc(x.end.slice(0, 7))}</small></td>
+    <td><span style="display:inline-block;height:8px;border-radius:3px;background:#2962ff;opacity:.55;width:${Math.round((Math.abs(x.revenue || 0) / mx) * 60)}px;margin-right:6px;vertical-align:middle"></span>${esc(bn(x.revenue))}</td>
+    <td class="${x.revenueYoy > 0 ? 'no' : x.revenueYoy < 0 ? 'ok' : ''}">${esc(pc(x.revenueYoy))}</td><td>${esc(pct(x.grossMargin))}</td><td>${esc(pct(x.operatingMargin))}</td><td>${esc(pct(x.netMargin))}</td><td>${x.eps == null ? '—' : '$' + esc(x.eps)}</td></tr>`).join('');
+  const lr = f.latestRatios, h = f.health;
+  const newer = lr && q[0] && lr.period > q[0].end;
+  el.innerHTML = (q.length ? `<div class="scroll"><table class="num"><thead><tr><th>季度</th><th>營收（億美元）</th><th>年增</th><th>毛利率</th><th>營益率</th><th>淨利率</th><th>EPS</th></tr></thead><tbody>${rows}</tbody></table></div>` : '')
+    + (newer ? `<p class="note" style="margin:8px 0 0">最新一季（${esc(lr.period)}）SEC 申報尚未收錄，先看比率：毛利率 ${esc(pct(lr.grossMargin))}、營益率 ${esc(pct(lr.operatingMargin))}、淨利率 ${esc(pct(lr.netMargin))}、EPS $${esc(lr.eps)}。</p>` : '')
+    + `<div class="kv num" style="margin-top:10px;grid-template-columns:repeat(4,auto auto);gap:4px 14px"><span>ROE（TTM）</span><span>${esc(pct(h.roeTTM))}</span><span>流動比率</span><span>${esc(h.currentRatio ?? '—')}</span><span>負債權益比</span><span>${esc(h.debtToEquity ?? '—')}</span><span>自由現金流率</span><span>${esc(pct(h.fcfMargin))}</span></div>`
+    + `<p class="note" style="margin:8px 0 0">${esc(f.note)}。FY＝公司會計年度（例如輝達的會計年度約在每年 1 月底結束）。</p>`;
+}
 function renderUs(u) {
   $('usSec').hidden = false;
   const kv = (arr) => arr.map(([k, v]) => `<span>${esc(k)}</span><span>${esc(v)}</span>`).join('');
@@ -2161,16 +2247,25 @@ function renderData(r, lv) {
 
 /* 同一檔 10 分鐘內重複查詢直接用快取，節省 FinMind 次數 */
 const cache = new Map();
-async function loadStock(id, market = 'TW') {
+async function loadStock(id, market = 'TW', detail = true) {
   const hit = cache.get(market + id);
-  if (hit && Date.now() - hit.at < 600000) return hit;
+  if (hit && Date.now() - hit.at < 600000) {
+    // 掃描時沒抓財報，點進單檔才補抓
+    if (detail && market === 'US' && hit.chips.us && !hit.chips.us.error && hit.chips.usFin === undefined) hit.chips.usFin = await fetchUsFinancials(id, window.__fhKey()).catch(() => null);
+    return hit;
+  }
   if (market === 'US') {
     const [bars, info] = await Promise.all([fetchUsBars(id), fetchUsInfo(id)]);
     if (bars.length < 30) throw new Error(`${id} 查不到足夠的美股價格資料，請確認代號（例如 BRK.B 請輸入 BRK.B 或 BRK-B）。`);
     await getUsdTwd();
     const chips = { market: 'US', name: info.stock_name ? info.stock_name.replace(/ (Common Stock|Ordinary Shares|Class [A-C].*)$/i, '') : '', industry: info.Subsector || '', marketCap: Number(info.MarketCap) || null, series: { inst: [], margin: [] } };
     const fk = window.__fhKey();
-    if (fk) chips.us = await fetchUsChips(id, bars, fk);
+    if (fk) {
+      [chips.us, chips.usFin] = await Promise.all([
+        fetchUsChips(id, bars, fk),
+        detail ? fetchUsFinancials(id, fk).catch(() => null) : Promise.resolve(undefined),
+      ]);
+    }
     const rec = { bars, chips, levels: computeKeyLevels(bars), at: Date.now(), market };
     cache.set(market + id, rec);
     return rec;
@@ -2219,7 +2314,7 @@ async function run(code) {
     drawChart(bars, levels, chips.series);
     const usOk = market === 'US' && chips.us && !chips.us.error;
     if (market === 'TW') { renderScore(chips); renderData(chips, levels); }
-    if (usOk) { renderScore(chips.us); renderUs(chips.us); }
+    if (usOk) { renderScore(chips.us); renderUs(chips.us); renderUsFin(chips.usFin); }
     curPlan = computeTradePlan(bars, levels, market === 'TW' ? chips : usOk ? chips.us : null, { market });
     planKind = curPlan.recommended || (curPlan.plans?.['拉回買'] ? '拉回買' : '突破買');
     renderPlan();
@@ -2305,7 +2400,7 @@ $('scanGo').addEventListener('click', async () => {
   for (let k = 0; k < ids.length; k++) {
     if (stopScan) break;
     note.textContent = `掃描中 ${k + 1}/${ids.length}：${ids[k].id}`;
-    try { scanRows.push(rowOf(ids[k].id, await loadStock(ids[k].id, ids[k].market))); }
+    try { scanRows.push(rowOf(ids[k].id, await loadStock(ids[k].id, ids[k].market, false))); }
     catch (err) {
       const msg = String(err.message || err);
       scanRows.push({ id: ids[k].id, err: msg.slice(0, 80) });
@@ -2321,7 +2416,7 @@ $('scanGo').addEventListener('click', async () => {
 });
 
 /* ---------- AI ---------- */
-const SYS_US = `你是「美股技術面分析師」，服務透過複委託交易美股的台灣投資人。只能根據使用者提供的 JSON 判斷，不得自行補數字。若有 us 欄位（Finnhub：分析師評等、內部人 MSPR、EPS 驚喜、基本面、7 項檢核與 A/B/C 加分、下次財報日），在第 1 段後加一段「### 籌碼與基本面」逐項說明檢核結果與籌碼強度；沒有 us 欄位時，涉及基本面請明確標示為一般性的質性看法。
+const SYS_US = `你是「美股技術面分析師」，服務透過複委託交易美股的台灣投資人。只能根據使用者提供的 JSON 判斷，不得自行補數字。若有 us 欄位（Finnhub：分析師評等、內部人 MSPR、EPS 驚喜、基本面、7 項檢核與 A/B/C 加分、下次財報日）與 usFin（單季營收、年增、毛利率、營益率、淨利率、EPS、ROE、負債比），在第 1 段後加一段「### 籌碼與基本面」逐項說明檢核結果與籌碼強度，並用 usFin 點出營收與利潤率的趨勢；沒有 us 欄位時，涉及基本面請明確標示為一般性的質性看法。
 用繁體中文、台灣用語，固定輸出三段：
 ### 1. 趨勢與位置
 趨勢狀態、均線排列、RSI、現價相對支撐壓力的位置（以 ATR 衡量距離）。
@@ -2381,7 +2476,7 @@ $('askAi').addEventListener('click', async () => {
   const out = $('aiOut'), btn = $('askAi');
   btn.disabled = true; out.hidden = false; out.textContent = 'AI 分析中…';
   const lv = last.levels;
-  const payload = { ...last.chips, series: undefined, tradePlan: curPlan && { recommended: curPlan.recommended, reason: curPlan.reason, trend: curPlan.trend, plans: curPlan.plans, warnings: curPlan.warnings }, technical: { lastClose: lv.lastClose, atr14: lv.atr14, indicators: lv.indicators, supports: lv.nearestSupports.map((z) => z.midPrice), resistances: lv.nearestResistances.map((z) => z.midPrice), swing: lv.recentSwingRange } };
+  const payload = { ...last.chips, series: undefined, usFin: last.chips.usFin ? { quarters: last.chips.usFin.quarters?.slice(0, 4), latestRatios: last.chips.usFin.latestRatios, health: last.chips.usFin.health } : undefined, tradePlan: curPlan && { recommended: curPlan.recommended, reason: curPlan.reason, trend: curPlan.trend, plans: curPlan.plans, warnings: curPlan.warnings }, technical: { lastClose: lv.lastClose, atr14: lv.atr14, indicators: lv.indicators, supports: lv.nearestSupports.map((z) => z.midPrice), resistances: lv.nearestResistances.map((z) => z.midPrice), swing: lv.recentSwingRange } };
   try {
     out.innerHTML = md(await callAi((last.market === 'US' ? `請分析這檔美股 ${last.id.replace('-', '.')}` : '請分析這檔台股') + '，數據如下：\n' + JSON.stringify(payload)));
   } catch (e) {
