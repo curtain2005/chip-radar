@@ -1978,6 +1978,9 @@ function searchStocks(q, limit = 8) {
   // 1. 代號完全相符
   for (const r of idx.tw) if (r[0].toLowerCase() === t) push('TW', r[0], r[1], r[2]);
   for (const r of idx.us) if (norm(r[0]) === t) push('US', r[0], US_ZH[r[0]] ? US_ZH[r[0]].split(' ')[0] + ' · ' + r[1] : r[1], '美股');
+  // 1.5 中文俗稱完全相符（例如「蘋果」「輝達」）→ 直接排第一
+  for (const [id, zh] of Object.entries(US_ZH)) if (zh.split(' ').some((w) => norm(w) === t)) push('US', id, zh.split(' ')[0] + (usName(id) ? ' · ' + usName(id) : ''), '美股');
+  for (const r of idx.tw) if (r[1].toLowerCase() === t) push('TW', r[0], r[1], r[2]);
   // 2. 台股名稱開頭 → 名稱包含 → 代號開頭（台股優先）
   for (const r of idx.tw) if (r[1].toLowerCase().startsWith(t)) push('TW', r[0], r[1], r[2]);
   for (const r of idx.tw) if (r[1].toLowerCase().includes(t)) push('TW', r[0], r[1], r[2]);
