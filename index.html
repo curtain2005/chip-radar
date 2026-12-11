@@ -2894,28 +2894,30 @@ function renderFc() {
   const loTxt = r.lo ? `外資持股 ${r.lo.ratio}%（${md(r.lo.date)}，近一年最低）→ 現在 ${r.lo.now}%` : '';
   const cell = (t, v, cls, sub) => `<div><span>${esc(t)}</span><b class="${cls || ''}">${v}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div>`;
   const cells = [];
+  const ref = r.avgCost || r.buyVwap;
+  const dp = ref ? Math.round((r.price / ref - 1) * 1000) / 10 : null;
   if (r.avgCost) cells.push(cell('外資平均成本', esc(fmt(r.avgCost, 2)), '', span));
-  else cells.push(cell('外資平均成本', '—', '', '這段期間外資沒有淨買進的持股'));
-  cells.push(cell('現價 vs 成本', r.diffPct == null ? '—' : `${r.diffPct > 0 ? '+' : ''}${r.diffPct}%`, r.diffPct > 0 ? 'u' : r.diffPct < 0 ? 'd' : '', `收盤 ${fmt(r.price, 2)}`));
+  else cells.push(cell('外資買進均價（期間淨賣）', esc(fmt(r.buyVwap, 2)), '', span + '；外資淨賣，沒有新增持股，改用買進均價'));
+  cells.push(cell(r.avgCost ? '現價 vs 成本' : '現價 vs 買進均價', dp == null ? '—' : `${dp > 0 ? '+' : ''}${dp}%`, dp > 0 ? 'u' : dp < 0 ? 'd' : '', `收盤 ${fmt(r.price, 2)}`));
   cells.push(cell('期間外資淨買賣', `${r.net > 0 ? '+' : ''}${esc(fmt(r.net))} 張`, r.net > 0 ? 'u' : r.net < 0 ? 'd' : '', r.avgCost ? `成本計算中仍持有約 ${fmt(r.holdLots)} 張` : ''));
   cells.push(cell('買進均價／賣出均價', `${esc(fmt(r.buyVwap, 2))}／${esc(fmt(r.sellVwap, 2))}`, '', '所有買進、賣出成交的平均價'));
   if (r.lo) cells.push(cell('起算點', esc(md(r.lo.date)), '', loTxt));
   g.innerHTML = cells.join('');
   let t = '';
   if (r.lo && r.days < 5) t = `外資持股比例目前就在近一年的最低點附近（${r.lo.ratio}%），還沒開始回補，成本參考性低。`;
-  else if (!r.avgCost) t = `這段期間外資是淨賣出 ${fmt(-r.net)} 張，沒有新建立的持股，所以算不出成本。外資的賣出均價 ${fmt(r.sellVwap, 2)} 可以當成他們這段時間的出場價參考。`;
+  else if (!r.avgCost) t = `這段期間外資淨賣出 ${fmt(-r.net)} 張，是在出貨不是在建倉，所以沒有「新持股成本」可算。外資這段時間的買進均價 ${fmt(r.buyVwap, 2)}、賣出均價 ${fmt(r.sellVwap, 2)}，股價${dp >= 0 ? '高於' : '低於'}買進均價 ${Math.abs(dp)}%；要等外資轉為淨買，成本線才有意義，可以切到較短的期間或「持股最低起」看看。`;
   else if (r.diffPct >= 15) t = `股價高於外資成本 ${r.diffPct}%，外資帳上獲利不少，要留意獲利了結的賣壓。`;
   else if (r.diffPct >= 0) t = `股價在外資成本上方 ${r.diffPct}%，外資小賺；股價若拉回到成本 ${fmt(r.avgCost, 2)} 附近，外資通常會想守住，常被當成支撐參考。`;
   else if (r.diffPct > -10) t = `股價低於外資成本 ${Math.abs(r.diffPct)}%，外資目前套牢；反彈到成本 ${fmt(r.avgCost, 2)} 附近時，可能出現解套賣壓。`;
   else t = `股價已經比外資成本低 ${Math.abs(r.diffPct)}%，外資套牢較深，要看外資是停損賣出還是攤平加碼。`;
   if (r.lo && r.days >= 5) t += ` 從外資持股最低的 ${md(r.lo.date)} 起算，等於看「這波外資回補」的平均成本。`;
   rd.textContent = t;
-  fcLineDraw($('fcLine').checked && r.avgCost ? r.avgCost : null);
+  fcLineDraw($('fcLine').checked && ref ? ref : null, !r.avgCost);
 }
-function fcLineDraw(price) {
+function fcLineDraw(price, isVwap) {
   if (fcPL && candle) { try { candle.removePriceLine(fcPL); } catch {} }
   fcPL = null;
-  if (price && candle) fcPL = candle.createPriceLine({ price, color: '#f59e0b', lineWidth: 2, lineStyle: 1, axisLabelVisible: true, title: `外資成本(${fcMode === 'low' ? '低點起' : fcMode + '日'})` });
+  if (price && candle) fcPL = candle.createPriceLine({ price, color: '#f59e0b', lineWidth: 2, lineStyle: 1, axisLabelVisible: true, title: `${isVwap ? '外資買進均價' : '外資成本'}(${fcMode === 'low' ? '低點起' : fcMode + '日'})` });
 }
 $('fcSeg').addEventListener('click', (e) => { const b = e.target.closest('button[data-m]'); if (!b) return; fcMode = b.dataset.m; LS.set('fcMode', fcMode); renderFc(); });
 $('fcLine').addEventListener('change', renderFc);
