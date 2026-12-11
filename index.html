@@ -231,6 +231,7 @@ th:first-child,td:first-child{text-align:left}
 .fc .fgrid b{font:700 22px "Space Grotesk",sans-serif}
 .fc .fgrid b.u{color:var(--up)}.fc .fgrid b.d{color:var(--dn)}
 .fc .fgrid small{display:block;font-size:12px;color:var(--mute);margin-top:2px}
+.fc .fsig{display:block;border-left:3px solid var(--up);padding:4px 0 4px 10px;margin-bottom:8px;font-weight:500}
 .fc .fread{max-width:900px;line-height:1.7;font-size:15px;margin:12px 0 4px}
 .fc label.tg{display:inline-flex;gap:6px;align-items:center;font-size:14px;margin-left:10px}
 </style>
@@ -411,6 +412,7 @@ details[open] summary::after{content:"－"}
       <option value="F">外資吸籌（回測有效）</option>
       <option value="B">外資＋投信同步吸籌</option>
       <option value="T">投信吸籌（回測無明顯優勢）</option>
+      <option value="C">跌破外資 20 日成本 10% 以上（回測有效）</option>
     </select>
     <button type="button" class="go" id="accGo">開始篩選</button><span class="note" id="accNote"></span>
   </div>
@@ -2743,6 +2745,7 @@ const ACC = {
   BT: {
     F: '全市場回測（2023/12–2026/09、約 1,000 檔上市股、已剔除除權息與減資跳動）：外資吸籌股之後 60 日平均 +4.1%，全部股票平均 +3.3%，優勢不大。最有效的組合是「外資吸籌＋股價已轉強（20 日漲 10% 以上）＋投信也在買」：60 日平均 +8.1%、上漲機率 52%（全部股票 45%），所以排序會把這類股票放前面。每 20 天換一次前 10 名，扣掉手續費與交易稅後輸給全部股票等權持有，請當成「候選名單」，不是買進訊號。',
     B: '全市場回測：外資、投信同時吸籌的股票，之後 60 日平均 +5.7%（全部股票 +3.3%），但符合的檔數很少。',
+    C: '全市場回測（2023/12–2026/09）：股價低於外資 20 日成本 10% 以上，隔天買進，之後 20 日平均 +6.0%、勝率 61%；60 日 +11.3%、勝率 56%（全部股票 20 日勝率 47%）。如果同時 20 天跌超過 10%（標記「跌深＋套牢」），20 日勝率 66%、60 日 60%；單純跌深但沒有跌破外資成本只有 50%。跌破成本 0–10% 沒有優勢。偏多頭期間的結果，空頭市場可能一路套下去，要搭配停損。',
     T: '全市場回測：投信吸籌之後 60 日平均 +3.8%，跟全部股票（+3.3%）差不多，沒有明顯優勢。',
   },
 };
@@ -2766,7 +2769,7 @@ async function accFetchDay(ds) {
   const t = (pj.tables || []).find((x) => (x.data || []).length > 500 && (x.fields || [])[0] === '證券代號');
   if (!t || !(fj.data || []).length) return null;
   const day = { n: {}, p: {}, f: {} };
-  for (const r of t.data) { const c = numT(r[8]); if (c > 0) { day.p[r[0]] = [c, Math.round(numT(r[2]) / 1000)]; day.n[r[0]] = String(r[1]).trim(); } }
+  for (const r of t.data) { const c = numT(r[8]); if (c > 0) { day.p[r[0]] = [c, Math.round(numT(r[2]) / 1000), Math.round(numT(r[4]) / 1000)]; day.n[r[0]] = String(r[1]).trim(); } }
   for (const r of fj.data) day.f[String(r[0]).trim()] = [Math.round((numT(r[4]) + numT(r[7])) / 1000), Math.round(numT(r[10]) / 1000)];
   return day;
 }
@@ -2796,7 +2799,34 @@ async function accLoad(need, onProg) {
   Object.keys(localStorage).filter((k) => k.startsWith('tcr_twse_') && k.slice(9) < cut).forEach((k) => localStorage.removeItem(k));
   return days.reverse(); // 舊 → 新
 }
+function accCost(days, id) {
+  let pos = 0, cost = 0;
+  for (const d of days) {
+    const p = d.p[id]; if (!p) return null;
+    const px = p[2] && p[1] ? p[2] / p[1] : p[0];
+    const n = (d.f[id] || [0, 0])[0];
+    if (n > 0) { pos += n; cost += n * px; } else if (n < 0 && pos > 0) { const q = Math.min(pos, -n); cost -= q * (cost / pos); pos -= q; }
+  }
+  return pos > 0.5 ? cost / pos : null;
+}
+function accScreenCost(days) {
+  const W = ACC.W; const win = days.slice(-W); const first = days[days.length - W - 1] || days[0]; const lastD = days.at(-1);
+  const out = [];
+  for (const id of Object.keys(lastD.p)) {
+    if (/^00/.test(id) || id.length !== 4) continue;
+    let vol = 0, fS = 0, ok = true;
+    for (const d of win) { const p = d.p[id]; if (!p) { ok = false; break; } vol += p[1]; fS += (d.f[id] || [0, 0])[0]; }
+    if (!ok || vol / W < 300) continue;
+    const cost = accCost(win, id); if (!cost) continue;
+    const c = lastD.p[id][0]; const gap = (c / cost - 1) * 100;
+    if (gap > -10) continue;
+    const c0 = first.p[id]?.[0]; const pc = c0 ? (c / c0 - 1) * 100 : null;
+    out.push({ id, name: lastD.n[id] || '', c, pc, cost, gap, fS, both: pc != null && pc < -10 });
+  }
+  return out.sort((a, b) => (b.both - a.both) || a.gap - b.gap);
+}
 function accScreen(days, mode) {
+  if (mode === 'C') return accScreenCost(days);
   const W = ACC.W; const win = days.slice(-W); const first = days[days.length - W - 1] || days[0]; const lastD = days.at(-1);
   const out = [];
   for (const id of Object.keys(lastD.p)) {
@@ -2824,6 +2854,13 @@ function accScreen(days, mode) {
 }
 function renderAcc(rows, mode, days) {
   const tb = $('accTbl'); tb.hidden = false;
+  if (mode === 'C') {
+    if (!rows.length) { tb.innerHTML = '<tr><td style="text-align:left">今天沒有股價低於外資 20 日成本 10% 以上的股票。</td></tr>'; return; }
+    tb.innerHTML = `<tr><th style="text-align:left">股票</th><th>收盤</th><th>外資 20 日成本</th><th>低於成本</th><th>20 日漲跌</th><th>外資 20 日淨買（張）</th><th style="text-align:left">標記</th><th></th></tr>` +
+      rows.slice(0, 80).map((r) => { const on = inWatch(r.id, 'TW');
+        return `<tr class="pick" data-id="${esc(r.id)}"><td class="nm" style="text-align:left">${esc(r.id)}<small>${esc(r.name)}</small></td><td>${esc(fmt(r.c, 2))}</td><td>${esc(fmt(r.cost, 2))}</td><td><span class="d">${r.gap.toFixed(1)}%</span></td><td>${r.pc == null ? '—' : `<span class="${r.pc > 0 ? 'u' : 'd'}">${r.pc > 0 ? '+' : ''}${r.pc.toFixed(1)}%</span>`}</td><td>${r.fS > 0 ? '+' : ''}${esc(fmt(r.fS))}</td><td class="tg">${r.both ? '<span class="tag hot">跌深＋套牢</span>' : ''}</td><td><button type="button" class="st${on ? ' on' : ''}" data-star="${esc(r.id)}" data-name="${esc(r.name)}">${on ? '★' : '☆'}</button></td></tr>`; }).join('');
+    return;
+  }
   const sg = (x) => `<span class="${x > 0 ? 'u' : x < 0 ? 'd' : ''}">${x > 0 ? '+' : ''}${fmt(x)}</span>`;
   if (!rows.length) { tb.innerHTML = '<tr><td style="text-align:left">今天沒有符合條件的股票。</td></tr>'; return; }
   tb.innerHTML = `<tr><th style="text-align:left">股票</th><th>收盤</th><th>20 日漲跌</th><th>外資買超天數</th><th>外資累計（張）</th><th>投信買超天數</th><th>投信累計（張）</th><th style="text-align:left">標記</th><th></th></tr>` +
@@ -2871,6 +2908,18 @@ $('accTbl').addEventListener('click', (e) => {
 
 /* ---------- 外資平均成本 ---------- */
 let fcMode = LS.get('fcMode', '60'), fcPL = null;
+function fcSignal(c, bars) {
+  if (!c?.foreignDaily?.length || bars.length < 22) return null;
+  const r = computeForeignCost(c.foreignDaily, bars, { days: 20 });
+  if (!r?.avgCost) return null;
+  const gap = (r.price / r.avgCost - 1) * 100; const ch = (bars.at(-1).close / bars.at(-21).close - 1) * 100;
+  if (gap > -10) return null;
+  const both = ch < -10;
+  return { gap: Math.round(gap * 10) / 10, cost: r.avgCost, ch: Math.round(ch * 10) / 10, both,
+    text: `股價低於外資 20 日成本 ${fmt(r.avgCost, 2)} 達 ${Math.abs(Math.round(gap * 10) / 10)}%${both ? `，而且近 20 天跌了 ${Math.abs(Math.round(ch * 10) / 10)}%（跌深＋外資套牢）` : ''}。`,
+    stat: both ? '回測中這種情況隔天買進，20 日平均 +6.9%、勝率 66%；60 日 +11.4%、勝率 60%（全部股票 20 日勝率 47%）。偏多頭期間的結果，要搭配停損。'
+      : '回測中隔天買進，20 日平均 +6.0%、勝率 61%；60 日 +11.3%、勝率 56%（全部股票 20 日勝率 47%）。偏多頭期間的結果，要搭配停損。' };
+}
 function fcCompute(c, bars) {
   if (!c?.foreignDaily?.length) return null;
   if (fcMode === 'low') {
@@ -2911,7 +2960,8 @@ function renderFc() {
   else if (r.diffPct > -10) t = `股價低於外資成本 ${Math.abs(r.diffPct)}%，外資目前套牢；反彈到成本 ${fmt(r.avgCost, 2)} 附近時，可能出現解套賣壓。`;
   else t = `股價已經比外資成本低 ${Math.abs(r.diffPct)}%，外資套牢較深，要看外資是停損賣出還是攤平加碼。`;
   if (r.lo && r.days >= 5) t += ` 從外資持股最低的 ${md(r.lo.date)} 起算，等於看「這波外資回補」的平均成本。`;
-  rd.textContent = t;
+  const sig = fcSignal(c, curBars);
+  rd.innerHTML = (sig ? `<span class="fsig">📌 ${esc(sig.text)}${esc(sig.stat)}</span>` : '') + esc(t);
   fcLineDraw($('fcLine').checked && ref ? ref : null, !r.avgCost);
 }
 function fcLineDraw(price, isVwap) {
@@ -3018,9 +3068,11 @@ function renderIp(c) {
   $('ipPts').innerHTML = ip.points.map((p, i) => `<li><h3><b>${i + 1}.</b>${esc(p.title)}</h3><p>${esc(p.body)}</p>${p.table ? `<table class="pt"><tr><th>近 5 日（張）</th><th>外資</th><th>投信</th></tr>${p.table.map((r) => `<tr class="${r.self ? 'me' : ''}"><td>${esc(r.name)} <small>${esc(r.id)}</small></td>${n(r.foreign5)}${n(r.trust5)}</tr>`).join('')}</table>` : ''}</li>`).join('');
   $('ipVd').innerHTML = `<b>結論：</b><b class="${ip.tone}">${esc(ip.verdict)}。</b> ${esc(ip.summary)}`;
   const v = ip.volume;
-  $('ipVol').innerHTML = !v ? '<p class="vnone">K 線資料不足半年，無法判斷量價訊號。</p>'
+  const fsg = fcSignal(c, curBars || []);
+  const fsgHtml = fsg ? `<div class="vs up"><b>${fsg.both ? '跌深＋跌破外資成本' : '跌破外資 20 日成本 10% 以上'}</b>${esc(fsg.text)}<small>${esc(fsg.stat)}</small></div>` : '';
+  $('ipVol').innerHTML = fsgHtml + (!v ? '<p class="vnone">K 線資料不足半年，無法判斷量價訊號。</p>'
     : v.list.length ? v.list.map((h) => `<div class="vs ${h.tone}"><b>${esc(h.title)}</b>${esc(h.why)}<small>${esc(h.stat)}</small></div>`).join('')
-    : `<p class="vnone">${esc(v.checked)}沒有出現這 4 種量價訊號（低位放量、頂部放量下跌、頂部無量下跌、底部價量齊揚）。</p>`;
+    : `<p class="vnone">${esc(v.checked)}沒有出現這 4 種量價訊號（低位放量、頂部放量下跌、頂部無量下跌、底部價量齊揚）。</p>`);
   $('ipSg').innerHTML = ip.signals.map((s) => `<li>${esc(s.text)}${s.key ? '<span class="k">最關鍵</span>' : ''}<small>${esc(s.note || '')}</small></li>`).join('');
   $('ipNote').textContent = ip.note;
 }
