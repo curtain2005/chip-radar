@@ -85,7 +85,7 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--acc);outline-offset
       <div class="wlist" id="wlist"></div>
     </div>
     <div class="recent" id="recent"></div>
-    <a class="jump" href="#scan">觀察名單掃描 ↓</a>
+    <a class="jump" href="#scan">觀察名單掃描 ↓</a>　<a class="jump" href="#accSec">法人吸籌篩選 ↓</a>
     <div class="status" id="status">輸入代號後按「分析」，資料來自 FinMind（證交所、櫃買中心公開資料）。</div>
   </div>
 </header>
@@ -221,6 +221,27 @@ th:first-child,td:first-child{text-align:left}
   <ul class="sg" id="ipSg"></ul>
   <p class="note" id="ipNote"></p>
 </section>
+<style>
+.fc .fseg{display:inline-grid;grid-template-columns:repeat(4,auto);gap:4px;background:var(--card);padding:3px;border-radius:10px;margin:8px 0 12px}
+.fc .fseg button{border:0;background:transparent;color:var(--mute);font-size:14px;min-height:38px;border-radius:8px;padding:0 12px}
+.fc .fseg button[aria-pressed=true]{background:var(--bg);color:var(--ink);font-weight:700;box-shadow:0 1px 3px rgb(0 0 0/.12)}
+.fc .fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;max-width:900px}
+.fc .fgrid div{background:var(--card);border-radius:12px;padding:10px 12px}
+.fc .fgrid span{display:block;font-size:13px;color:var(--mute)}
+.fc .fgrid b{font:700 22px "Space Grotesk",sans-serif}
+.fc .fgrid b.u{color:var(--up)}.fc .fgrid b.d{color:var(--dn)}
+.fc .fgrid small{display:block;font-size:12px;color:var(--mute);margin-top:2px}
+.fc .fread{max-width:900px;line-height:1.7;font-size:15px;margin:12px 0 4px}
+.fc label.tg{display:inline-flex;gap:6px;align-items:center;font-size:14px;margin-left:10px}
+</style>
+<section class="band fc" id="fcSec" hidden>
+  <h2>外資平均成本</h2>
+  <div><div class="fseg" id="fcSeg" role="group" aria-label="起算期間"><button type="button" data-m="20">20 日</button><button type="button" data-m="60">60 日</button><button type="button" data-m="120">120 日</button><button type="button" data-m="low">持股最低起</button></div><label class="tg"><input type="checkbox" id="fcLine" checked> 在 K 線圖畫成本線</label></div>
+  <div class="fgrid" id="fcGrid"></div>
+  <p class="fread" id="fcRead"></p>
+  <p class="note">算法：從起算日開始，外資每天淨買超就用當天均價（成交金額 ÷ 成交量）加進持股，淨賣超就照平均成本扣掉持股，最後剩下持股的平均價格就是外資成本。這是用公開買賣超推估的近似值，不是外資實際成本；外資內部各帳戶成本不同，也有期貨、ADR 避險，僅供參考。</p>
+</section>
+
 <section class="band" id="ltSec" hidden>
   <h2>長線評分</h2>
   <div class="ltg">
@@ -358,6 +379,13 @@ details[open] summary::after{content:"－"}
 .lock{padding:12px 16px;border-top:1px solid var(--line);font-size:13px;color:var(--mute)}
 </style>
 <style>
+#accSec{scroll-margin-top:12px}
+.acct td.tg{text-align:left;white-space:normal;min-width:9em}
+.acct .tag{display:inline-block;font-size:12px;border-radius:6px;padding:1px 6px;margin:1px 4px 1px 0;border:1px solid var(--line);color:var(--mute)}
+.acct .tag.hot{border-color:var(--up);color:var(--up)}
+.acct .u{color:var(--up)}.acct .d{color:var(--dn)}
+.acct .st{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;min-height:28px;padding:0 8px;font-size:13px}
+.acct .st.on{border-color:#f59e0b;color:#f59e0b}
 #scan{scroll-margin-top:12px}
 .scanbox{display:grid;gap:10px;max-width:820px}
 .scanbox textarea{font:16px/1.5 "Space Grotesk","Noto Sans TC",sans-serif;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);padding:10px 12px;min-height:88px;resize:vertical;width:100%}
@@ -374,6 +402,23 @@ details[open] summary::after{content:"－"}
 :root[data-theme=dark] .b-強{background:#3a1416;color:#ff8a8f}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .b-強{background:#3a1416;color:#ff8a8f}}
 </style>
+<section class="band" id="accSec">
+  <h2>法人吸籌篩選 <span class="chip">上市全市場</span></h2>
+  <p class="note" style="max-width:820px">找出近 20 個交易日法人「慢慢買、天天買」的股票：不是一天大買，而是多數日子都在買超。資料直接取自證交所每日「三大法人買賣超」與「收盤行情」，不用 FinMind 次數；第一次要抓約 20 天資料（約 1 分鐘），之後每天只補新的一天。上櫃股票目前抓不到。</p>
+  <div class="scanact">
+    <label class="note" for="accMode">條件</label>
+    <select id="accMode" style="border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px">
+      <option value="F">外資吸籌（回測有效）</option>
+      <option value="B">外資＋投信同步吸籌</option>
+      <option value="T">投信吸籌（回測無明顯優勢）</option>
+    </select>
+    <button type="button" class="go" id="accGo">開始篩選</button><span class="note" id="accNote"></span>
+  </div>
+  <div class="prog" id="accProg" hidden><i></i></div>
+  <div class="scroll"><table class="rank num acct" id="accTbl" hidden></table></div>
+  <p class="note" id="accBt" style="max-width:820px"></p>
+</section>
+
 <section class="band" id="scan">
   <h2>觀察名單掃描</h2>
   <div class="scanbox">
@@ -815,7 +860,7 @@ function computeSmcStructure(bars) {
   };
 }
 
-const { findPeers, instDays, flowSummary, shareSummary, computeInterpretation } = (() => {
+const { findPeers, instDays, flowSummary, shareSummary, computeInterpretation, computeForeignCost, foreignRatioLow } = (() => {
 // 籌碼解讀：把法人、族群、基本面、股價走勢整理成「怎麼解讀」＋「接下來要看的訊號」
 // 純規則判斷，不含新聞面（新聞交給 AI 分析）
 
@@ -1085,7 +1130,54 @@ function computeInterpretation(p) {
   };
 }
 
-return { findPeers, instDays, flowSummary, shareSummary, computeInterpretation };
+/**
+ * 外資平均成本
+ * 方法（庫存法）：從起算日開始，外資當天淨買超就以當天均價（成交金額／成交量）加進庫存；
+ * 淨賣超就以目前平均成本扣掉庫存（不改變成本）。最後的庫存平均成本就是外資這段期間的持股成本。
+ * 同時算「買進均價」「賣出均價」作參考。
+ * @param daily [{date, buy, sell}]（張）  bars [{time, close, high, low, volume, money}]
+ * @param opt { days } 或 { from: 'YYYY-MM-DD' }
+ */
+function computeForeignCost(daily, bars, opt = {}) {
+  if (!daily?.length || !bars?.length) return null;
+  const px = new Map(bars.map((b) => {
+    const d = new Date(b.time * 1000).toISOString().slice(0, 10);
+    const avg = b.money > 0 && b.volume > 0 ? b.money / b.volume : (b.high + b.low + b.close * 2) / 4;
+    return [d, avg];
+  }));
+  let rows = daily.filter((d) => px.has(d.date));
+  if (opt.from) rows = rows.filter((d) => d.date >= opt.from);
+  else rows = rows.slice(-(opt.days || 20));
+  if (!rows.length) return null;
+  let pos = 0, cost = 0, bQ = 0, bV = 0, sQ = 0, sV = 0, net = 0;
+  for (const d of rows) {
+    const p = px.get(d.date);
+    bQ += d.buy; bV += d.buy * p; sQ += d.sell; sV += d.sell * p;
+    const n = d.buy - d.sell; net += n;
+    if (n > 0) { pos += n; cost += n * p; }
+    else if (n < 0 && pos > 0) { const q = Math.min(pos, -n); cost -= q * (cost / pos); pos -= q; }
+  }
+  const last = bars.at(-1).close;
+  const avgCost = pos > 0.5 ? cost / pos : null;
+  const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
+  return {
+    from: rows[0].date, to: rows.at(-1).date, days: rows.length,
+    avgCost: r2(avgCost), holdLots: Math.round(pos), net: Math.round(net),
+    buyVwap: r2(bQ ? bV / bQ : null), sellVwap: r2(sQ ? sV / sQ : null),
+    price: last, diffPct: avgCost ? Math.round((last / avgCost - 1) * 1000) / 10 : null,
+  };
+}
+
+/** 找外資持股比例最低的那一天（只在有法人資料的範圍內找；同樣低點取最近一次） */
+function foreignRatioLow(ratio, sinceDate) {
+  const r = (ratio || []).filter((x) => !sinceDate || x.date >= sinceDate);
+  if (!r.length) return null;
+  let lo = r[0];
+  for (const x of r) if (x.ratio <= lo.ratio) lo = x;
+  return { date: lo.date, ratio: lo.ratio, now: r.at(-1).ratio, nowDate: r.at(-1).date };
+}
+
+return { findPeers, instDays, flowSummary, shareSummary, computeInterpretation, computeForeignCost, foreignRatioLow };
 })();
 const { computeYieldBand, computeLongTerm } = (() => {
 /**
@@ -1489,6 +1581,18 @@ function summarizeRevenue(rows) {
   };
 }
 
+/** 外資每日買進、賣出張數（含外資自營商），給「外資平均成本」用 */
+function foreignDaily(rows) {
+  const m = new Map();
+  for (const r of rows) {
+    if (!String(r.name || '').startsWith('Foreign')) continue;
+    const d = m.get(r.date) || { date: r.date, buy: 0, sell: 0 };
+    d.buy += (Number(r.buy) || 0) / 1000; d.sell += (Number(r.sell) || 0) / 1000;
+    m.set(r.date, d);
+  }
+  return [...m.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
 /** 均線乖離：用圖表 K 線（日線最準）計算 MA20 / MA60 乖離率 */
 function computeMaDeviation(bars) {
   if (!Array.isArray(bars) || bars.length < 20) return null;
@@ -1636,7 +1740,7 @@ async function fetchTwChips(symbol, bars, opts = {}) {
   const now = new Date();
   const start30 = isoDate(new Date(now.getTime() - 30 * 86400000));
   // 網頁版要畫副圖時，法人與融資抓較長期間（約 9 個月）
-  const startFlow = opts.series ? isoDate(new Date(now.getTime() - 280 * 86400000)) : start30;
+  const startFlow = opts.series ? isoDate(new Date(now.getTime() - 400 * 86400000)) : start30;
   const start450 = isoDate(new Date(now.getTime() - 900 * 86400000)); // 抓約 8 季 EPS（長線穩健型用）
   const start5y = isoDate(new Date(now.getTime() - 5 * 365 * 86400000));
   const start27m = isoDate(new Date(now.getTime() - 27 * 31 * 86400000));
@@ -1688,18 +1792,20 @@ async function fetchTwChips(symbol, bars, opts = {}) {
     warnings: errors.length ? errors : undefined,
     longTerm: undefined,
     series: opts.series ? { ...buildSeries(instRows, marginRows), riverPE: peBand?.series, riverPB: pbBand?.series } : undefined,
+    foreignDaily: opts.series ? foreignDaily(instRows) : undefined,
   };
   result.longTerm = computeLongTerm(result, bars);
   if (opts.interpret) {
     try {
       const pg = findPeers(stockId);
       const startPeer = isoDate(new Date(now.getTime() - 20 * 86400000));
-      const startShare = isoDate(new Date(now.getTime() - 40 * 86400000));
+      const startShare = isoDate(new Date(now.getTime() - (opts.series ? 400 : 40) * 86400000));
       const [shareRows, ...peerRows] = await Promise.all([
         fetchDataset('TaiwanStockShareholding', stockId, startShare, token).catch(() => []),
         ...(pg ? pg.peers.map((x) => fetchDataset('TaiwanStockInstitutionalInvestorsBuySell', x.id, startPeer, token).catch(() => null)) : []),
       ]);
       const peers = pg ? pg.peers.map((x, i) => (peerRows[i] && peerRows[i].length ? { ...x, ...flowSummary(instDays(peerRows[i])) } : null)).filter(Boolean) : [];
+      if (opts.series) result.foreignRatio = shareRows.filter((r) => Number(r.ForeignInvestmentSharesRatio) >= 0).map((r) => ({ date: r.date, ratio: Number(r.ForeignInvestmentSharesRatio) })).sort((a, b) => a.date.localeCompare(b.date));
       result.interpretation = computeInterpretation({
         id: stockId, name: result.name || stockId, days: instDays(instRows), revenue, margin, bars,
         theme: pg && peers.length ? pg.theme : null, peers, share: shareSummary(shareRows),
@@ -2630,6 +2736,189 @@ $('wlScan').addEventListener('click', () => {
 });
 document.addEventListener('click', (e) => { if (e.target.id === 'starBtn') toggleWatch(); });
 
+
+/* ---------- 法人吸籌篩選（證交所全市場資料） ---------- */
+const ACC = {
+  W: 20,
+  BT: {
+    F: '全市場回測（2023/12–2026/09、約 1,000 檔上市股、已剔除除權息與減資跳動）：外資吸籌股之後 60 日平均 +4.1%，全部股票平均 +3.3%，優勢不大。最有效的組合是「外資吸籌＋股價已轉強（20 日漲 10% 以上）＋投信也在買」：60 日平均 +8.1%、上漲機率 52%（全部股票 45%），所以排序會把這類股票放前面。每 20 天換一次前 10 名，扣掉手續費與交易稅後輸給全部股票等權持有，請當成「候選名單」，不是買進訊號。',
+    B: '全市場回測：外資、投信同時吸籌的股票，之後 60 日平均 +5.7%（全部股票 +3.3%），但符合的檔數很少。',
+    T: '全市場回測：投信吸籌之後 60 日平均 +3.8%，跟全部股票（+3.3%）差不多，沒有明顯優勢。',
+  },
+};
+const twseDate = (d) => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+const numT = (x) => Number(String(x).replace(/,/g, '')) || 0;
+function accGet(ds) { try { return JSON.parse(localStorage.getItem('tcr_twse_' + ds) || 'null'); } catch { return null; } }
+function accPut(ds, v) {
+  try { localStorage.setItem('tcr_twse_' + ds, JSON.stringify(v)); }
+  catch { // 空間不足：刪掉最舊的幾天再試
+    const ks = Object.keys(localStorage).filter((k) => k.startsWith('tcr_twse_')).sort();
+    ks.slice(0, 5).forEach((k) => localStorage.removeItem(k));
+    try { localStorage.setItem('tcr_twse_' + ds, JSON.stringify(v)); } catch {}
+  }
+}
+async function accFetchDay(ds) {
+  const [pj, fj] = await Promise.all([
+    fetch(`https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=${ds}&type=ALLBUT0999&response=json`).then((r) => r.json()),
+    fetch(`https://www.twse.com.tw/rwd/zh/fund/T86?date=${ds}&selectType=ALLBUT0999&response=json`).then((r) => r.json()),
+  ]);
+  if (pj.stat !== 'OK' || fj.stat !== 'OK') return null; // 休市或資料尚未公布
+  const t = (pj.tables || []).find((x) => (x.data || []).length > 500 && (x.fields || [])[0] === '證券代號');
+  if (!t || !(fj.data || []).length) return null;
+  const day = { n: {}, p: {}, f: {} };
+  for (const r of t.data) { const c = numT(r[8]); if (c > 0) { day.p[r[0]] = [c, Math.round(numT(r[2]) / 1000)]; day.n[r[0]] = String(r[1]).trim(); } }
+  for (const r of fj.data) day.f[String(r[0]).trim()] = [Math.round((numT(r[4]) + numT(r[7])) / 1000), Math.round(numT(r[10]) / 1000)];
+  return day;
+}
+async function accLoad(need, onProg) {
+  const days = []; const d = new Date(); let tries = 0;
+  if (d.getHours() < 16) d.setDate(d.getDate() - 1); // 法人資料約 16 點後公布
+  const today = twseDate(new Date());
+  while (days.length < need && tries < 50) {
+    tries++;
+    const wd = d.getDay();
+    if (wd !== 0 && wd !== 6) {
+      const ds = twseDate(d);
+      let day = accGet(ds);
+      if (day === null || (day === 0 && ds === today)) {
+        day = await accFetchDay(ds).catch(() => undefined);
+        if (day === undefined) throw new Error('連不上證交所，請稍後再試。');
+        accPut(ds, day || 0); // 0 代表休市，下次不用再抓
+        await new Promise((r) => setTimeout(r, 700)); // 證交所有頻率限制
+      }
+      if (day) days.push({ ds, ...day });
+      onProg?.(days.length / need);
+    }
+    d.setDate(d.getDate() - 1);
+  }
+  // 只保留近 40 個日曆天的快取
+  const cut = twseDate(new Date(Date.now() - 45 * 86400000));
+  Object.keys(localStorage).filter((k) => k.startsWith('tcr_twse_') && k.slice(9) < cut).forEach((k) => localStorage.removeItem(k));
+  return days.reverse(); // 舊 → 新
+}
+function accScreen(days, mode) {
+  const W = ACC.W; const win = days.slice(-W); const first = days[days.length - W - 1] || days[0]; const lastD = days.at(-1);
+  const out = [];
+  for (const id of Object.keys(lastD.p)) {
+    if (/^00/.test(id) || id.length !== 4) continue; // 排除 ETF、權證等
+    let vol = 0, fS = 0, tS = 0, fD = 0, tD = 0, fMax = 0, tMax = 0, ok = true;
+    for (const d of win) {
+      const p = d.p[id]; if (!p) { ok = false; break; }
+      const f = d.f[id] || [0, 0];
+      vol += p[1]; fS += f[0]; tS += f[1];
+      if (f[0] > 0) fD++; if (f[1] > 0) tD++;
+      fMax = Math.max(fMax, f[0]); tMax = Math.max(tMax, f[1]);
+    }
+    if (!ok || !vol || vol / W < 300) continue; // 日均量 300 張以下太冷門
+    const fR = fS / vol, tR = tS / vol;
+    const fOk = fD >= 13 && fR >= 0.03 && fMax <= fS * 0.3;
+    const tOk = tD >= 13 && tR >= 0.01 && tMax <= tS * 0.3;
+    const bOk = fD >= 11 && tD >= 11 && fS > 0 && tS > 0 && fR + tR >= 0.03 && fMax <= fS * 0.3 && tMax <= tS * 0.3;
+    if (!(mode === 'F' ? fOk : mode === 'T' ? tOk : bOk)) continue;
+    const c0 = first.p[id]?.[0], c = lastD.p[id][0];
+    const pc = c0 ? (c / c0 - 1) * 100 : null;
+    const score = (mode === 'T' ? tD * 2 + tR * 100 : fD * 2 + fR * 100 + (mode === 'B' ? tD : 0)) + (pc != null && pc > 10 ? 30 : 0) + (mode === 'F' && tS > 0 && pc != null && pc > 10 ? 30 : 0);
+    out.push({ id, name: lastD.n[id] || '', c, pc, fD, tD, fS, tS, fR, tR, score });
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+function renderAcc(rows, mode, days) {
+  const tb = $('accTbl'); tb.hidden = false;
+  const sg = (x) => `<span class="${x > 0 ? 'u' : x < 0 ? 'd' : ''}">${x > 0 ? '+' : ''}${fmt(x)}</span>`;
+  if (!rows.length) { tb.innerHTML = '<tr><td style="text-align:left">今天沒有符合條件的股票。</td></tr>'; return; }
+  tb.innerHTML = `<tr><th style="text-align:left">股票</th><th>收盤</th><th>20 日漲跌</th><th>外資買超天數</th><th>外資累計（張）</th><th>投信買超天數</th><th>投信累計（張）</th><th style="text-align:left">標記</th><th></th></tr>` +
+    rows.slice(0, 80).map((r) => {
+      const tags = [];
+      if (mode === 'F' && r.pc != null && r.pc > 10 && r.tS > 0) tags.push('<span class="tag hot">最佳組合</span>');
+      if (r.pc != null && r.pc > 10) tags.push('<span class="tag hot">股價已轉強</span>');
+      if (r.fS > 0 && r.tS > 0) tags.push('<span class="tag">外資投信同買</span>');
+      if (mode !== 'T' && r.tS < 0) tags.push('<span class="tag">投信在賣</span>');
+      if (r.fD >= 16 || r.tD >= 16) tags.push('<span class="tag hot">幾乎天天買</span>');
+      const on = inWatch(r.id, 'TW');
+      return `<tr class="pick" data-id="${esc(r.id)}"><td class="nm" style="text-align:left">${esc(r.id)}<small>${esc(r.name)}</small></td><td>${esc(fmt(r.c, 2))}</td><td>${r.pc == null ? '—' : `<span class="${r.pc > 0 ? 'u' : r.pc < 0 ? 'd' : ''}">${r.pc > 0 ? '+' : ''}${r.pc.toFixed(1)}%</span>`}</td><td>${r.fD}/20</td><td>${sg(r.fS)}<small class="na"> ${(r.fR * 100).toFixed(1)}%量</small></td><td>${r.tD}/20</td><td>${sg(r.tS)}</td><td class="tg">${tags.join('')}</td><td><button type="button" class="st${on ? ' on' : ''}" data-star="${esc(r.id)}" data-name="${esc(r.name)}">${on ? '★' : '☆'}</button></td></tr>`;
+    }).join('');
+}
+let accLast = null;
+$('accGo').addEventListener('click', async () => {
+  const mode = $('accMode').value, note = $('accNote'), pg = $('accProg');
+  $('accGo').disabled = true; pg.hidden = false; note.textContent = '正在抓證交所資料…';
+  try {
+    const days = await accLoad(ACC.W + 1, (x) => { pg.firstElementChild.style.width = Math.round(x * 100) + '%'; note.textContent = `正在抓證交所資料… ${Math.round(x * 100)}%`; });
+    if (days.length < ACC.W + 1) throw new Error('證交所資料不足 21 個交易日，請稍後再試。');
+    const rows = accScreen(days, mode);
+    accLast = { rows, mode, days };
+    renderAcc(rows, mode, days);
+    const d = days.at(-1).ds;
+    note.textContent = `資料日 ${d.slice(0, 4)}/${d.slice(4, 6)}/${d.slice(6)}，上市股票共 ${Object.keys(days.at(-1).p).length} 檔，符合 ${rows.length} 檔${rows.length > 80 ? '（顯示前 80 檔）' : ''}。`;
+    $('accBt').textContent = ACC.BT[mode];
+  } catch (e) { note.textContent = String(e.message || e); }
+  $('accGo').disabled = false; pg.hidden = true;
+});
+$('accMode').addEventListener('change', () => { if (accLast) { const m = $('accMode').value; const rows = accScreen(accLast.days, m); accLast = { ...accLast, rows, mode: m }; renderAcc(rows, m, accLast.days); $('accBt').textContent = ACC.BT[m]; $('accNote').textContent = `符合 ${rows.length} 檔。`; } });
+$('accTbl').addEventListener('click', (e) => {
+  const st = e.target.closest('[data-star]');
+  if (st) {
+    const id = st.dataset.star, list = watchList();
+    if (inWatch(id, 'TW')) saveWatch(list.filter((x) => !(x.id === id && x.market === 'TW')));
+    else { list.push({ id, market: 'TW', name: st.dataset.name.slice(0, 12) }); saveWatch(list); loadQuotes(); }
+    const on = inWatch(id, 'TW'); st.className = 'st' + (on ? ' on' : ''); st.textContent = on ? '★' : '☆';
+    return;
+  }
+  const tr = e.target.closest('tr[data-id]');
+  if (tr) { $('code').value = tr.dataset.id; window.scrollTo({ top: 0, behavior: 'smooth' }); run(tr.dataset.id); }
+});
+
+
+/* ---------- 外資平均成本 ---------- */
+let fcMode = LS.get('fcMode', '60'), fcPL = null;
+function fcCompute(c, bars) {
+  if (!c?.foreignDaily?.length) return null;
+  if (fcMode === 'low') {
+    const lo = foreignRatioLow(c.foreignRatio, c.foreignDaily[0].date);
+    if (!lo) return { err: '沒有外資持股比例資料。' };
+    const r = computeForeignCost(c.foreignDaily, bars, { from: lo.date });
+    return r && { ...r, lo };
+  }
+  return computeForeignCost(c.foreignDaily, bars, { days: Number(fcMode) });
+}
+function renderFc() {
+  const c = last?.chips, sec = $('fcSec');
+  if (!c || last.market !== 'TW' || !c.foreignDaily) { sec.hidden = true; fcLineDraw(null); return; }
+  sec.hidden = false;
+  document.querySelectorAll('#fcSeg button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.m === fcMode));
+  const r = fcCompute(c, curBars);
+  const g = $('fcGrid'), rd = $('fcRead');
+  if (!r || r.err) { g.innerHTML = ''; rd.textContent = r?.err || '資料不足。'; fcLineDraw(null); return; }
+  const md = (d) => d.slice(5).replace('-', '/');
+  const span = `${md(r.from)}–${md(r.to)}，${r.days} 個交易日`;
+  const loTxt = r.lo ? `外資持股 ${r.lo.ratio}%（${md(r.lo.date)}，近一年最低）→ 現在 ${r.lo.now}%` : '';
+  const cell = (t, v, cls, sub) => `<div><span>${esc(t)}</span><b class="${cls || ''}">${v}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div>`;
+  const cells = [];
+  if (r.avgCost) cells.push(cell('外資平均成本', esc(fmt(r.avgCost, 2)), '', span));
+  else cells.push(cell('外資平均成本', '—', '', '這段期間外資沒有淨買進的持股'));
+  cells.push(cell('現價 vs 成本', r.diffPct == null ? '—' : `${r.diffPct > 0 ? '+' : ''}${r.diffPct}%`, r.diffPct > 0 ? 'u' : r.diffPct < 0 ? 'd' : '', `收盤 ${fmt(r.price, 2)}`));
+  cells.push(cell('期間外資淨買賣', `${r.net > 0 ? '+' : ''}${esc(fmt(r.net))} 張`, r.net > 0 ? 'u' : r.net < 0 ? 'd' : '', r.avgCost ? `成本計算中仍持有約 ${fmt(r.holdLots)} 張` : ''));
+  cells.push(cell('買進均價／賣出均價', `${esc(fmt(r.buyVwap, 2))}／${esc(fmt(r.sellVwap, 2))}`, '', '所有買進、賣出成交的平均價'));
+  if (r.lo) cells.push(cell('起算點', esc(md(r.lo.date)), '', loTxt));
+  g.innerHTML = cells.join('');
+  let t = '';
+  if (r.lo && r.days < 5) t = `外資持股比例目前就在近一年的最低點附近（${r.lo.ratio}%），還沒開始回補，成本參考性低。`;
+  else if (!r.avgCost) t = `這段期間外資是淨賣出 ${fmt(-r.net)} 張，沒有新建立的持股，所以算不出成本。外資的賣出均價 ${fmt(r.sellVwap, 2)} 可以當成他們這段時間的出場價參考。`;
+  else if (r.diffPct >= 15) t = `股價高於外資成本 ${r.diffPct}%，外資帳上獲利不少，要留意獲利了結的賣壓。`;
+  else if (r.diffPct >= 0) t = `股價在外資成本上方 ${r.diffPct}%，外資小賺；股價若拉回到成本 ${fmt(r.avgCost, 2)} 附近，外資通常會想守住，常被當成支撐參考。`;
+  else if (r.diffPct > -10) t = `股價低於外資成本 ${Math.abs(r.diffPct)}%，外資目前套牢；反彈到成本 ${fmt(r.avgCost, 2)} 附近時，可能出現解套賣壓。`;
+  else t = `股價已經比外資成本低 ${Math.abs(r.diffPct)}%，外資套牢較深，要看外資是停損賣出還是攤平加碼。`;
+  if (r.lo && r.days >= 5) t += ` 從外資持股最低的 ${md(r.lo.date)} 起算，等於看「這波外資回補」的平均成本。`;
+  rd.textContent = t;
+  fcLineDraw($('fcLine').checked && r.avgCost ? r.avgCost : null);
+}
+function fcLineDraw(price) {
+  if (fcPL && candle) { try { candle.removePriceLine(fcPL); } catch {} }
+  fcPL = null;
+  if (price && candle) fcPL = candle.createPriceLine({ price, color: '#f59e0b', lineWidth: 2, lineStyle: 1, axisLabelVisible: true, title: `外資成本(${fcMode === 'low' ? '低點起' : fcMode + '日'})` });
+}
+$('fcSeg').addEventListener('click', (e) => { const b = e.target.closest('button[data-m]'); if (!b) return; fcMode = b.dataset.m; LS.set('fcMode', fcMode); renderFc(); });
+$('fcLine').addEventListener('change', renderFc);
 /* ---------- 搜尋建議下拉 ---------- */
 let sugItems = [], sugSel = -1, sugTimer = null;
 const sugBox = $('sug'), codeIn = $('code');
@@ -2697,7 +2986,7 @@ async function fetchBars(stockId) {
   const rows = await fetchDataset('TaiwanStockPrice', stockId, d, window.__tokenGetter());
   return rows
     .filter((r) => Number(r.close) > 0)
-    .map((r) => ({ time: Math.floor(Date.parse(r.date + 'T00:00:00Z') / 1000), open: +r.open, high: +r.max, low: +r.min, close: +r.close, volume: +r.Trading_Volume }));
+    .map((r) => ({ time: Math.floor(Date.parse(r.date + 'T00:00:00Z') / 1000), open: +r.open, high: +r.max, low: +r.min, close: +r.close, volume: +r.Trading_Volume, money: +r.Trading_money }));
 }
 
 /* ---------- 畫面 ---------- */
@@ -2863,7 +3152,7 @@ function applyMarketUi(m) {
   document.querySelector('.legend').innerHTML = us
     ? '<span><i style="background:#2962ff"></i>MA20</span><span><i style="background:#f59e0b"></i>MA60</span><span><i style="background:var(--dn)"></i>支撐</span><span><i style="background:var(--up)"></i>壓力</span><span><i style="background:#94a3b8;height:8px;width:6px"></i>成交量</span>'
     : '<span><i style="background:#2962ff"></i>MA20</span><span><i style="background:#f59e0b"></i>MA60</span><span><i style="background:var(--dn)"></i>支撐</span><span><i style="background:var(--up)"></i>壓力</span><span><i style="background:#e0313b;height:8px;width:6px"></i>法人買超</span><span><i style="background:#00a862;height:8px;width:6px"></i>法人賣超</span><span><i style="background:#8b5cf6"></i>融資餘額</span>';
-  if (us) { riverMode = 'off'; ['scoreSec', 'valSec', 'dataSec', 'ltSec', 'ipSec'].forEach((k) => ($(k).hidden = true)); }
+  if (us) { riverMode = 'off'; ['scoreSec', 'valSec', 'dataSec', 'ltSec', 'ipSec', 'fcSec'].forEach((k) => ($(k).hidden = true)); }
   $('usSec').hidden = true;
 }
 async function run(code) {
@@ -2904,6 +3193,7 @@ async function run(code) {
       : [chips.notes?.join(' '), chips.warnings && '部分資料未取得：' + chips.warnings.join('；')].filter(Boolean).join('　');
     last = { chips, levels, id, market };
     if (market === 'TW') renderVal(); drawRiver();
+    renderFc();
     $('askAi').disabled = false; refreshChips();
     $('meta').insertAdjacentHTML('beforeend', '<button type="button" class="star" id="starBtn"></button>'); drawStar();
     LS.set('lastCode', id);
