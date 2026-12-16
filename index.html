@@ -89,6 +89,26 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--acc);outline-offset
     <div class="status" id="status">輸入代號後按「分析」，資料來自 FinMind（證交所、櫃買中心公開資料）。</div>
   </div>
 </header>
+<style>
+.i3 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;max-width:1000px;margin-top:8px}
+.i3 .cards div{background:var(--card);border-radius:12px;padding:9px 12px}
+.i3 .cards span{display:block;font-size:13px;color:var(--mute)}
+.i3 .cards b{font:700 20px "Space Grotesk",sans-serif}
+.i3 .cards div.tot{outline:1.5px solid var(--line)}
+.i3 .u{color:var(--up)}.i3 .d{color:var(--dn)}
+.i3 table{max-width:1000px;margin-top:10px}
+.i3 tr.sel td{background:var(--card);font-weight:700}
+.i3 tr[data-i]{cursor:pointer}
+.i3 th small,.mk th small{display:block;font-weight:400;font-size:11px;color:var(--mute)}
+.mk{max-width:1240px;margin:0 auto;padding:6px max(4vw,14px) 0}
+.mk details{border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+.mk summary{cursor:pointer;font-size:14px;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+.mk summary::-webkit-details-marker{display:none}
+.mk summary b{font-size:15px}.mk summary .more{color:var(--acc);margin-left:auto}
+.mk .u{color:var(--up)}.mk .d{color:var(--dn)}
+.mk table{margin-top:8px}
+</style>
+<div class="mk" id="mkBox" hidden><details id="mkDet"><summary id="mkSum">大盤三大法人載入中…</summary><div class="scroll"><table class="num" id="mkTbl"></table></div><p class="note" style="margin:6px 0 2px">上市股票三大法人買賣超金額（億元），資料來源：證交所「三大法人買賣金額統計表」，約下午 3 點後公布。外資含外資自營商。</p></details></div>
 
 <style>
 .chartwrap{position:relative;height:clamp(400px,64vh,640px);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
@@ -131,6 +151,13 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--acc);outline-offset
 .chk .t{font-weight:500}.chk .e{font-size:14px;color:var(--mute)}
 .ok{color:var(--dn)}.no{color:var(--up)}.na{color:var(--mute)}
 </style>
+<section class="band i3" id="i3Sec" hidden>
+  <h2>三大法人買賣超 <span class="chip" id="i3Day"></span></h2>
+  <div class="cards" id="i3Cards"></div>
+  <div class="scroll"><table class="num" id="i3Tbl"></table></div>
+  <p class="note">單位：張。點表格任一天可以看那天的單日數字。外資含外資自營商；自營商分成「自行買賣」（自營部自己的操作）和「避險」（發行權證等的避險部位，參考性較低）。</p>
+</section>
+
 <section class="band" id="scoreSec" hidden>
   <div class="grade">
     <div class="big">
@@ -1669,16 +1696,16 @@ function buildSeries(instRows, marginRows) {
   const byDate = new Map();
   for (const r of instRows) {
     const net = ((Number(r.buy) || 0) - (Number(r.sell) || 0)) / 1000;
-    const d = byDate.get(r.date) || { date: r.date, foreign: 0, trust: 0, dealer: 0 };
+    const d = byDate.get(r.date) || { date: r.date, foreign: 0, trust: 0, dealer: 0, dSelf: 0, dHedge: 0 };
     const n = String(r.name || '');
     if (n.startsWith('Foreign')) d.foreign += net;
     else if (n === 'Investment_Trust') d.trust += net;
-    else if (n.startsWith('Dealer')) d.dealer += net;
+    else if (n.startsWith('Dealer')) { d.dealer += net; if (n === 'Dealer_Hedging') d.dHedge += net; else d.dSelf += net; }
     byDate.set(r.date, d);
   }
   const inst = [...byDate.values()]
     .sort((a, b) => a.date.localeCompare(b.date))
-    .map((d) => ({ date: d.date, foreign: Math.round(d.foreign), trust: Math.round(d.trust), dealer: Math.round(d.dealer), total: Math.round(d.foreign + d.trust + d.dealer) }));
+    .map((d) => ({ date: d.date, foreign: Math.round(d.foreign), trust: Math.round(d.trust), dealer: Math.round(d.dealer), dSelf: Math.round(d.dSelf), dHedge: Math.round(d.dHedge), total: Math.round(d.foreign + d.trust + d.dealer) }));
   const margin = [...marginRows]
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((r) => ({ date: r.date, bal: Number(r.MarginPurchaseTodayBalance) || 0 }));
@@ -2971,6 +2998,74 @@ function fcLineDraw(price, isVwap) {
 }
 $('fcSeg').addEventListener('click', (e) => { const b = e.target.closest('button[data-m]'); if (!b) return; fcMode = b.dataset.m; LS.set('fcMode', fcMode); renderFc(); });
 $('fcLine').addEventListener('change', renderFc);
+
+/* ---------- 個股三大法人（單日＋近 7 日） ---------- */
+let i3Sel = -1;
+function renderI3() {
+  const c = last?.chips, sec = $('i3Sec');
+  const inst = c?.series?.inst || [];
+  if (!c || last.market !== 'TW' || !inst.length) { sec.hidden = true; return; }
+  sec.hidden = false;
+  const rows = inst.slice(-7);
+  if (i3Sel < 0 || i3Sel >= rows.length) i3Sel = rows.length - 1;
+  const d = rows[i3Sel];
+  const cls = (x) => (x > 0 ? 'u' : x < 0 ? 'd' : '');
+  const sg = (x) => `${x > 0 ? '+' : ''}${fmt(x)}`;
+  const hasSplit = d.dSelf != null;
+  const items = [['外資', d.foreign], ['投信', d.trust], ...(hasSplit ? [['自營商（自行買賣）', d.dSelf], ['自營商（避險）', d.dHedge]] : [['自營商', d.dealer]]), ['三大法人合計', d.total]];
+  $('i3Day').textContent = d.date.slice(5).replace('-', '/') + (i3Sel === rows.length - 1 ? '（最新）' : '');
+  $('i3Cards').innerHTML = items.map(([n, v], i) => `<div class="${i === items.length - 1 ? 'tot' : ''}"><span>${esc(n)}</span><b class="${cls(v)}">${esc(sg(v))}</b></div>`).join('');
+  const bi = new Map((curBars || []).map((b, i) => [new Date(b.time * 1000).toISOString().slice(0, 10), i]));
+  const td = (x) => `<td class="${cls(x)}">${esc(sg(x))}</td>`;
+  const body = rows.map((r, i) => {
+    const k = bi.get(r.date); const b = k != null ? curBars[k] : null; const pb = k ? curBars[k - 1] : null;
+    const ch = b && pb ? (b.close / pb.close - 1) * 100 : null;
+    return `<tr data-i="${i}" class="${i === i3Sel ? 'sel' : ''}"><td style="text-align:left">${esc(r.date.slice(5).replace('-', '/'))}</td>${td(r.foreign)}${td(r.trust)}${hasSplit ? td(r.dSelf) + td(r.dHedge) : td(r.dealer)}${td(r.total)}<td>${b ? esc(fmt(b.close, 2)) : '—'}${ch != null ? ` <small class="${cls(ch)}">${ch > 0 ? '+' : ''}${ch.toFixed(2)}%</small>` : ''}</td></tr>`;
+  }).reverse().join('');
+  const s = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
+  $('i3Tbl').innerHTML = `<tr><th style="text-align:left">日期</th><th>外資</th><th>投信</th>${hasSplit ? '<th>自營商<small>自行買賣</small></th><th>自營商<small>避險</small></th>' : '<th>自營商</th>'}<th>合計</th><th>收盤</th></tr>` + body +
+    `<tr><td style="text-align:left"><b>7 日合計</b></td>${td(s('foreign'))}${td(s('trust'))}${hasSplit ? td(s('dSelf')) + td(s('dHedge')) : td(s('dealer'))}${td(s('total'))}<td></td></tr>`;
+}
+$('i3Tbl').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-i]'); if (tr) { i3Sel = Number(tr.dataset.i); renderI3(); } });
+
+/* ---------- 大盤三大法人（證交所 BFI82U） ---------- */
+async function mkFetchDay(ds) {
+  const key = 'tcr_bfi_' + ds;
+  try { const c = localStorage.getItem(key); if (c) return JSON.parse(c); } catch {}
+  const j = await fetch(`https://www.twse.com.tw/rwd/zh/fund/BFI82U?type=day&dayDate=${ds}&response=json`).then((r) => r.json());
+  let v = 0;
+  if (j.stat === 'OK' && (j.data || []).length) {
+    const g = (re) => (j.data.find((r) => re.test(r[0])) || [0, 0, 0, '0'])[3];
+    const n = (x) => Math.round((Number(String(x).replace(/,/g, '')) || 0) / 1e6) / 100; // 億元
+    v = { f: Math.round((n(g(/^外資及陸資/)) + n(g(/^外資自營商/))) * 100) / 100, t: n(g(/^投信/)), dS: n(g(/自行買賣/)), dH: n(g(/避險/)), tot: n(g(/^合計/)) };
+  }
+  if (v || ds !== twseDate(new Date())) { try { localStorage.setItem(key, JSON.stringify(v)); } catch {} }
+  return v;
+}
+async function loadMarket() {
+  $('mkBox').hidden = false;
+  try {
+    const out = []; const d = new Date(); let tries = 0;
+    while (out.length < 7 && tries < 16) {
+      tries++;
+      const wd = d.getDay();
+      if (wd !== 0 && wd !== 6) { const ds = twseDate(d); const v = await mkFetchDay(ds); if (v) out.push({ day: ds, ...v }); }
+      d.setDate(d.getDate() - 1);
+    }
+    if (!out.length) { $('mkSum').textContent = '大盤三大法人資料暫時抓不到。'; return; }
+    const cls = (x) => (x > 0 ? 'u' : x < 0 ? 'd' : '');
+    const sg = (x) => `<span class="${cls(x)}">${x > 0 ? '+' : ''}${x.toFixed(2)}</span>`;
+    const md = (ds) => `${Number(ds.slice(4, 6))}/${Number(ds.slice(6))}`;
+    const a = out[0];
+    $('mkSum').innerHTML = `<b>大盤三大法人 ${md(a.day)}</b><span>外資 ${sg(a.f)}</span><span>投信 ${sg(a.t)}</span><span>自營商 ${sg(Math.round((a.dS + a.dH) * 100) / 100)}</span><span>合計 ${sg(a.tot)} 億</span><span class="more">近 7 日 ▾</span>`;
+    const sum = (k) => Math.round(out.reduce((x, r) => x + r[k], 0) * 100) / 100;
+    $('mkTbl').innerHTML = `<tr><th style="text-align:left">日期</th><th>外資</th><th>投信</th><th>自營商<small>自行買賣</small></th><th>自營商<small>避險</small></th><th>合計</th></tr>` +
+      out.map((r) => `<tr><td style="text-align:left">${md(r.day)}</td><td>${sg(r.f)}</td><td>${sg(r.t)}</td><td>${sg(r.dS)}</td><td>${sg(r.dH)}</td><td>${sg(r.tot)}</td></tr>`).join('') +
+      `<tr><td style="text-align:left"><b>7 日合計</b></td><td>${sg(sum('f'))}</td><td>${sg(sum('t'))}</td><td>${sg(sum('dS'))}</td><td>${sg(sum('dH'))}</td><td>${sg(sum('tot'))}</td></tr>`;
+    const cut = twseDate(new Date(Date.now() - 30 * 86400000));
+    Object.keys(localStorage).filter((k) => k.startsWith('tcr_bfi_') && k.slice(8) < cut).forEach((k) => localStorage.removeItem(k));
+  } catch { $('mkSum').textContent = '大盤三大法人資料暫時抓不到（證交所連線失敗）。'; }
+}
 /* ---------- 搜尋建議下拉 ---------- */
 let sugItems = [], sugSel = -1, sugTimer = null;
 const sugBox = $('sug'), codeIn = $('code');
@@ -3206,7 +3301,7 @@ function applyMarketUi(m) {
   document.querySelector('.legend').innerHTML = us
     ? '<span><i style="background:#2962ff"></i>MA20</span><span><i style="background:#f59e0b"></i>MA60</span><span><i style="background:var(--dn)"></i>支撐</span><span><i style="background:var(--up)"></i>壓力</span><span><i style="background:#94a3b8;height:8px;width:6px"></i>成交量</span>'
     : '<span><i style="background:#2962ff"></i>MA20</span><span><i style="background:#f59e0b"></i>MA60</span><span><i style="background:var(--dn)"></i>支撐</span><span><i style="background:var(--up)"></i>壓力</span><span><i style="background:#e0313b;height:8px;width:6px"></i>法人買超</span><span><i style="background:#00a862;height:8px;width:6px"></i>法人賣超</span><span><i style="background:#8b5cf6"></i>融資餘額</span>';
-  if (us) { riverMode = 'off'; ['scoreSec', 'valSec', 'dataSec', 'ltSec', 'ipSec', 'fcSec'].forEach((k) => ($(k).hidden = true)); }
+  if (us) { riverMode = 'off'; ['scoreSec', 'valSec', 'dataSec', 'ltSec', 'ipSec', 'fcSec', 'i3Sec'].forEach((k) => ($(k).hidden = true)); }
   $('usSec').hidden = true;
 }
 async function run(code) {
@@ -3232,7 +3327,7 @@ async function run(code) {
     applyMarketUi(market);
     drawChart(bars, levels, chips.series);
     const usOk = market === 'US' && chips.us && !chips.us.error;
-    if (market === 'TW') { renderScore(chips); renderData(chips, levels); renderIp(chips); renderLT(chips); }
+    if (market === 'TW') { renderScore(chips); renderData(chips, levels); i3Sel = -1; renderI3(); renderIp(chips); renderLT(chips); }
     if (usOk) { renderScore(chips.us); renderUs(chips.us); renderUsFin(chips.usFin); }
     curPlan = computeTradePlan(bars, levels, market === 'TW' ? chips : usOk ? chips.us : null, { market });
     planKind = curPlan.recommended || curPlan.technicalPick || (curPlan.plans?.['拉回買'] ? '拉回買' : '突破買');
@@ -3416,7 +3511,7 @@ $('askAi').addEventListener('click', async () => {
 
 /* ---------- 開啟時 ---------- */
 const fromHash = (location.hash.match(/^#s([0-9A-Za-z\-]{1,10})$/) || [])[1];
-renderRecent(); renderWatch(); loadQuotes();
+renderRecent(); renderWatch(); loadQuotes(); loadMarket();
 const startCode = fromHash || LS.get('lastCode');
 window.addEventListener('hashchange', () => { const h = (location.hash.match(/^#s([0-9A-Za-z\-]{1,10})$/) || [])[1]; if (h && h.toUpperCase() !== String(last?.id || '').toUpperCase()) { $('code').value = h; run(h); } });
 if (startCode) { $('code').value = startCode; run(startCode); }
