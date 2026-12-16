@@ -101,7 +101,7 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--acc);outline-offset
 .i3 tr[data-i]{cursor:pointer}
 .i3 th small,.mk th small{display:block;font-weight:400;font-size:11px;color:var(--mute)}
 .mk{max-width:1240px;margin:0 auto;padding:6px max(4vw,14px) 0}
-.mk details{border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+.mk details{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:12px;padding:8px 12px}
 .mk summary{cursor:pointer;font-size:14px;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
 .mk summary::-webkit-details-marker{display:none}
 .mk summary b{font-size:15px}.mk summary .more{color:var(--acc);margin-left:auto}
@@ -3067,22 +3067,23 @@ let mkLast = null;
 function mkRead(out) {
   const n = (x) => Math.round(x * 100) / 100;
   const b = (x) => `<b class="${x > 0 ? 'u' : x < 0 ? 'd' : ''}">${x > 0 ? '+' : ''}${n(x).toLocaleString('en-US')} 億</b>`;
+  const bA = (x) => `<b class="${x > 0 ? 'u' : x < 0 ? 'd' : ''}">${n(Math.abs(x)).toLocaleString('en-US')} 億</b>`;
   const a = out[0], md = (ds) => `${Number(ds.slice(4, 6))}/${Number(ds.slice(6))}`;
   const L = [];
   // 1. 今天誰主導
   const parts = [['外資', a.f], ['投信', a.t], ['自營商自行買賣', a.dS], ['自營商避險', a.dH]];
   const main = parts.reduce((x, y) => (Math.abs(y[1]) > Math.abs(x[1]) ? y : x));
-  const ixTxt = a.ix ? `，加權指數 ${a.ixc > 0 ? '漲' : '跌'} ${Math.abs(a.ixc).toFixed(2)}%` : '';
-  L.push(`${md(a.day)} 三大法人合計${a.tot >= 0 ? '買超' : '賣超'} ${b(a.tot)}${ixTxt}；主要來自<b>${main[0]}</b>（${b(main[1])}）。${main[0] === '自營商避險' ? '避險部位多半是權證、期貨的對沖，不太代表方向。' : ''}`);
+  const ixTxt = a.ix ? `，加權指數${a.ixc > 0 ? '漲' : '跌'} ${Math.abs(a.ixc).toFixed(2)}%` : '';
+  L.push(`${md(a.day)} 三大法人合計${a.tot >= 0 ? '買超' : '賣超'} ${bA(a.tot)}${ixTxt}；主要來自<b>${main[0]}</b>（${b(main[1])}）。${main[0] === '自營商避險' ? '避險部位多半是權證、期貨的對沖，不太代表方向。' : ''}`);
   // 2. 外資趨勢
   const streak = (k) => { const s0 = Math.sign(out[0][k]); let c = 0; for (const r of out) { if (Math.sign(r[k]) === s0 && s0) c++; else break; } return { s: s0, c }; };
   const f7 = out.reduce((x, r) => x + r.f, 0), t7 = out.reduce((x, r) => x + r.t, 0);
   const fs = streak('f'), ts = streak('t');
   const big = out.reduce((x, r) => (Math.abs(r.f) > Math.abs(x.f) ? r : x));
-  L.push(`外資近 ${out.length} 日${f7 >= 0 ? '買超' : '賣超'} ${b(f7)}${fs.c >= 2 ? `，已連續 ${fs.c} 天${fs.s > 0 ? '買超' : '賣超'}` : fs.s && out[1] && Math.sign(out[1].f) !== fs.s ? `，今天轉為${fs.s > 0 ? '買超' : '賣超'}` : ''}；單日最大是 ${md(big.day)} 的 ${b(big.f)}。`);
+  L.push(`外資近 ${out.length} 日${f7 >= 0 ? '買超' : '賣超'} ${bA(f7)}${fs.c >= 2 ? `，已連續 ${fs.c} 天${fs.s > 0 ? '買超' : '賣超'}` : fs.s && out[1] && Math.sign(out[1].f) !== fs.s ? `，今天轉為${fs.s > 0 ? '買超' : '賣超'}` : ''}；單日最大是 ${md(big.day)} 的 ${b(big.f)}。`);
   // 3. 投信
   const dec = new Date().getMonth() === 11;
-  L.push(`投信近 ${out.length} 日${t7 >= 0 ? '買超' : '賣超'} ${b(t7)}${ts.c >= 2 ? `，連續 ${ts.c} 天${ts.s > 0 ? '買' : '賣'}` : ''}。${dec ? (t7 < 0 ? '12 月投信常在年底作帳後調節、結帳，賣超不一定是看壞。' : '12 月是投信年底作帳期，買超可能和衝刺績效有關。') : ''}`);
+  L.push(`投信近 ${out.length} 日${t7 >= 0 ? '買超' : '賣超'} ${bA(t7)}${ts.c >= 2 ? `，連續 ${ts.c} 天${ts.s > 0 ? '買' : '賣'}` : ''}。${dec ? (t7 < 0 ? '12 月投信常在年底作帳後調節、結帳，賣超不一定是看壞。' : '12 月是投信年底作帳期，買超可能和衝刺績效有關。') : ''}`);
   // 4. 法人 vs 指數
   const last = out.at(-1);
   if (a.ix && last?.ix) {
