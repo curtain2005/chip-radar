@@ -234,7 +234,9 @@ th:first-child,td:first-child{text-align:left}
 .ip .pt{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}
 .ip .pt th,.ip .pt td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right}
 .ip .pt th:first-child,.ip .pt td:first-child{text-align:left}
-.ip .pt th{color:var(--mute);font-weight:500}.ip .pt tr.me td{font-weight:700}
+.ip .pt th{color:var(--mute);font-weight:500}
+.ip .pt tr.peer{cursor:pointer}.ip .pt tr.peer:hover td{background:var(--card)}
+.ip .pt .pgo{font-size:12px;color:var(--acc);margin-left:6px}.ip .pt tr.me td{font-weight:700}
 .ip .pt .u{color:var(--up)}.ip .pt .d{color:var(--dn)}
 .ip .vd{margin:16px 0 0;padding:12px 14px;border-radius:12px;background:var(--card);line-height:1.7;font-size:15px}
 .ip .vd b{font-weight:700}.ip .vd b.up{color:var(--up)}.ip .vd b.dn{color:var(--dn)}
@@ -3239,7 +3241,7 @@ function renderIp(c) {
   if (!ip) return;
   $('ipAsOf').textContent = '資料日 ' + ip.asOf;
   const n = (x) => `<td class="${x > 0 ? 'u' : x < 0 ? 'd' : ''}">${x > 0 ? '+' : ''}${esc(Math.round(x).toLocaleString('en-US'))}</td>`;
-  $('ipPts').innerHTML = ip.points.map((p, i) => `<li><h3><b>${i + 1}.</b>${esc(p.title)}</h3><p>${esc(p.body)}</p>${p.table ? `<table class="pt"><tr><th>近 5 日（張）</th><th>外資</th><th>投信</th></tr>${p.table.map((r) => `<tr class="${r.self ? 'me' : ''}"><td>${esc(r.name)} <small>${esc(r.id)}</small></td>${n(r.foreign5)}${n(r.trust5)}</tr>`).join('')}</table>` : ''}</li>`).join('');
+  $('ipPts').innerHTML = ip.points.map((p, i) => `<li><h3><b>${i + 1}.</b>${esc(p.title)}</h3><p>${esc(p.body)}</p>${p.table ? `<table class="pt"><tr><th>近 5 日（張）</th><th>外資</th><th>投信</th></tr>${p.table.map((r) => `<tr class="${r.self ? 'me' : 'peer'}"${r.self ? '' : ` data-peer="${esc(r.id)}" title="點一下分析 ${esc(r.name)}"`}><td>${esc(r.name)} <small>${esc(r.id)}</small>${r.self ? '' : ' <span class="pgo">分析 ›</span>'}</td>${n(r.foreign5)}${n(r.trust5)}</tr>`).join('')}</table>` : ''}</li>`).join('');
   $('ipVd').innerHTML = `<b>結論：</b><b class="${ip.tone}">${esc(ip.verdict)}。</b> ${esc(ip.summary)}`;
   const v = ip.volume;
   const fsg = fcSignal(c, curBars || []);
@@ -3250,6 +3252,7 @@ function renderIp(c) {
   $('ipSg').innerHTML = ip.signals.map((s) => `<li>${esc(s.text)}${s.key ? '<span class="k">最關鍵</span>' : ''}<small>${esc(s.note || '')}</small></li>`).join('');
   $('ipNote').textContent = ip.note;
 }
+$('ipPts').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-peer]'); if (!tr) return; const id = tr.dataset.peer; $('code').value = id; window.scrollTo({ top: 0, behavior: 'smooth' }); run(id); });
 function renderLT(c) {
   const lt = c?.longTerm; $('ltSec').hidden = !lt;
   if (!lt) return;
