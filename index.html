@@ -3057,7 +3057,7 @@ async function loadMarket() {
     const sg = (x) => `<span class="${cls(x)}">${x > 0 ? '+' : ''}${x.toFixed(2)}</span>`;
     const md = (ds) => `${Number(ds.slice(4, 6))}/${Number(ds.slice(6))}`;
     const a = out[0];
-    $('mkSum').innerHTML = `<b>大盤三大法人 ${md(a.day)}</b><span>外資 ${sg(a.f)}</span><span>投信 ${sg(a.t)}</span><span>自營商 ${sg(Math.round((a.dS + a.dH) * 100) / 100)}</span><span>合計 ${sg(a.tot)} 億</span><span class="more">近 7 日 ▾</span>`;
+    $('mkSum').innerHTML = `<b>大盤三大法人 ${md(a.day)}</b><span>外資 ${sg(a.f)}</span><span>投信 ${sg(a.t)}</span><span>自營商 ${sg(Math.round((a.dS + a.dH) * 100) / 100)}</span><span>合計 ${sg(a.tot)} 億</span><span class="more">近 7 日</span>`;
     const sum = (k) => Math.round(out.reduce((x, r) => x + r[k], 0) * 100) / 100;
     $('mkTbl').innerHTML = `<tr><th style="text-align:left">日期</th><th>外資</th><th>投信</th><th>自營商<small>自行買賣</small></th><th>自營商<small>避險</small></th><th>合計</th></tr>` +
       out.map((r) => `<tr><td style="text-align:left">${md(r.day)}</td><td>${sg(r.f)}</td><td>${sg(r.t)}</td><td>${sg(r.dS)}</td><td>${sg(r.dH)}</td><td>${sg(r.tot)}</td></tr>`).join('') +
@@ -3327,7 +3327,7 @@ async function run(code) {
     applyMarketUi(market);
     drawChart(bars, levels, chips.series);
     const usOk = market === 'US' && chips.us && !chips.us.error;
-    if (market === 'TW') { renderScore(chips); renderData(chips, levels); i3Sel = -1; renderI3(); renderIp(chips); renderLT(chips); }
+    if (market === 'TW') { renderScore(chips); renderData(chips, levels); renderIp(chips); renderLT(chips); }
     if (usOk) { renderScore(chips.us); renderUs(chips.us); renderUsFin(chips.usFin); }
     curPlan = computeTradePlan(bars, levels, market === 'TW' ? chips : usOk ? chips.us : null, { market });
     planKind = curPlan.recommended || curPlan.technicalPick || (curPlan.plans?.['拉回買'] ? '拉回買' : '突破買');
@@ -3342,7 +3342,7 @@ async function run(code) {
       : [chips.notes?.join(' '), chips.warnings && '部分資料未取得：' + chips.warnings.join('；')].filter(Boolean).join('　');
     last = { chips, levels, id, market };
     if (market === 'TW') renderVal(); drawRiver();
-    renderFc();
+    renderFc(); i3Sel = -1; renderI3();
     $('askAi').disabled = false; refreshChips();
     $('meta').insertAdjacentHTML('beforeend', '<button type="button" class="star" id="starBtn"></button>'); drawStar();
     LS.set('lastCode', id);
