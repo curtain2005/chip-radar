@@ -107,8 +107,18 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--acc);outline-offset
 .mk summary b{font-size:15px}.mk summary .more{color:var(--acc);margin-left:auto}
 .mk .u{color:var(--up)}.mk .d{color:var(--dn)}
 .mk table{margin-top:8px}
+.mkg{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:860px){.mkg{grid-template-columns:1fr}}
+.mkai{border-left:1px solid var(--line);padding:6px 0 4px 18px}
+@media(max-width:860px){.mkai{border-left:0;border-top:1px solid var(--line);padding:12px 0 0}}
+.mkai h3{font:700 16px "Noto Sans TC",sans-serif;margin:4px 0 8px;display:flex;gap:8px;align-items:center}
+.mkai ul{margin:0;padding-left:18px;line-height:1.75;font-size:14.5px}
+.mkai li{margin-bottom:4px}.mkai li b.u{color:var(--up)}.mkai li b.d{color:var(--dn)}
+.mkbtn{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.mkout{margin-top:10px;font-size:14.5px;line-height:1.75;background:var(--card);border-radius:12px;padding:8px 12px}
+.mkout h3{font-size:15px;margin:8px 0 2px}
 </style>
-<div class="mk" id="mkBox" hidden><details id="mkDet"><summary id="mkSum">大盤三大法人載入中…</summary><div class="scroll"><table class="num" id="mkTbl"></table></div><p class="note" style="margin:6px 0 2px">上市股票三大法人買賣超金額（億元），資料來源：證交所「三大法人買賣金額統計表」，約下午 3 點後公布。外資含外資自營商。</p></details></div>
+<div class="mk" id="mkBox" hidden><details id="mkDet"><summary id="mkSum">大盤三大法人載入中…</summary><div class="mkg"><div><div class="scroll"><table class="num" id="mkTbl"></table></div><p class="note" style="margin:6px 0 2px">上市股票三大法人買賣超金額（億元），資料來源：證交所「三大法人買賣金額統計表」與「每日市場成交資訊」，約下午 3 點後公布。外資含外資自營商。</p></div><div class="mkai"><h3>法人動向解讀 <span class="chip" id="mkTone"></span></h3><ul id="mkRead"></ul><div class="mkbtn"><button type="button" class="sm" id="mkAiBtn">讓 AI 解讀</button><span class="note" id="mkAiNote"></span></div><div class="mkout" id="mkAiOut" hidden></div></div></div></details></div>
 
 <style>
 .chartwrap{position:relative;height:clamp(400px,64vh,640px);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
@@ -3042,6 +3052,73 @@ async function mkFetchDay(ds) {
   if (v || ds !== twseDate(new Date())) { try { localStorage.setItem(key, JSON.stringify(v)); } catch {} }
   return v;
 }
+const mkIdxMemo = {};
+function mkIndex(ds) { const mon = ds.slice(0, 6); return (mkIdxMemo[mon] ||= mkIndexMon(ds)); }
+async function mkIndexMon(ds) {
+  const mon = ds.slice(0, 6), key = 'tcr_fmt_' + mon, cur = twseDate(new Date()).slice(0, 6);
+  try { const c = localStorage.getItem(key); if (c && mon !== cur) return JSON.parse(c); } catch {}
+  const j = await fetch(`https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date=${mon}01&response=json`).then((r) => r.json()).catch(() => null);
+  const m = {};
+  if (j?.stat === 'OK') for (const r of j.data || []) { const [y, mo, d] = String(r[0]).split('/').map(Number); const k = `${y + 1911}${String(mo).padStart(2, '0')}${String(d).padStart(2, '0')}`; m[k] = { ix: Number(String(r[4]).replace(/,/g, '')), chg: Number(String(r[5]).replace(/,/g, '')), amt: Math.round(Number(String(r[2]).replace(/,/g, '')) / 1e8) }; }
+  try { localStorage.setItem(key, JSON.stringify(m)); } catch {}
+  return m;
+}
+let mkLast = null;
+function mkRead(out) {
+  const n = (x) => Math.round(x * 100) / 100;
+  const b = (x) => `<b class="${x > 0 ? 'u' : x < 0 ? 'd' : ''}">${x > 0 ? '+' : ''}${n(x).toLocaleString('en-US')} 億</b>`;
+  const a = out[0], md = (ds) => `${Number(ds.slice(4, 6))}/${Number(ds.slice(6))}`;
+  const L = [];
+  // 1. 今天誰主導
+  const parts = [['外資', a.f], ['投信', a.t], ['自營商自行買賣', a.dS], ['自營商避險', a.dH]];
+  const main = parts.reduce((x, y) => (Math.abs(y[1]) > Math.abs(x[1]) ? y : x));
+  const ixTxt = a.ix ? `，加權指數 ${a.ixc > 0 ? '漲' : '跌'} ${Math.abs(a.ixc).toFixed(2)}%` : '';
+  L.push(`${md(a.day)} 三大法人合計${a.tot >= 0 ? '買超' : '賣超'} ${b(a.tot)}${ixTxt}；主要來自<b>${main[0]}</b>（${b(main[1])}）。${main[0] === '自營商避險' ? '避險部位多半是權證、期貨的對沖，不太代表方向。' : ''}`);
+  // 2. 外資趨勢
+  const streak = (k) => { const s0 = Math.sign(out[0][k]); let c = 0; for (const r of out) { if (Math.sign(r[k]) === s0 && s0) c++; else break; } return { s: s0, c }; };
+  const f7 = out.reduce((x, r) => x + r.f, 0), t7 = out.reduce((x, r) => x + r.t, 0);
+  const fs = streak('f'), ts = streak('t');
+  const big = out.reduce((x, r) => (Math.abs(r.f) > Math.abs(x.f) ? r : x));
+  L.push(`外資近 ${out.length} 日${f7 >= 0 ? '買超' : '賣超'} ${b(f7)}${fs.c >= 2 ? `，已連續 ${fs.c} 天${fs.s > 0 ? '買超' : '賣超'}` : fs.s && out[1] && Math.sign(out[1].f) !== fs.s ? `，今天轉為${fs.s > 0 ? '買超' : '賣超'}` : ''}；單日最大是 ${md(big.day)} 的 ${b(big.f)}。`);
+  // 3. 投信
+  const dec = new Date().getMonth() === 11;
+  L.push(`投信近 ${out.length} 日${t7 >= 0 ? '買超' : '賣超'} ${b(t7)}${ts.c >= 2 ? `，連續 ${ts.c} 天${ts.s > 0 ? '買' : '賣'}` : ''}。${dec ? (t7 < 0 ? '12 月投信常在年底作帳後調節、結帳，賣超不一定是看壞。' : '12 月是投信年底作帳期，買超可能和衝刺績效有關。') : ''}`);
+  // 4. 法人 vs 指數
+  const last = out.at(-1);
+  if (a.ix && last?.ix) {
+    const ix7 = (a.ix / (last.ix / (1 + last.ixc / 100)) - 1) * 100;
+    let t = `同期加權指數 ${ix7 >= 0 ? '+' : ''}${ix7.toFixed(2)}%`;
+    if (f7 < -300 && ix7 > 0) t += '，外資大賣但指數沒跌，代表內資（投信、自營商或散戶）在承接，要留意外資賣壓會不會繼續。';
+    else if (f7 < 0 && ix7 < 0) t += '，外資賣、指數也跌，方向一致，屬於外資主導的修正。';
+    else if (f7 > 0 && ix7 > 0) t += '，外資買、指數漲，外資是這段行情的主力。';
+    else if (f7 > 0 && ix7 < 0) t += '，外資有買但指數還在跌，賣壓來自其他法人或散戶。';
+    else t += '。';
+    L.push(t);
+  }
+  // 結論
+  let tone, tc;
+  if (f7 < 0 && t7 < 0) { tone = '法人偏空'; tc = 'dn'; }
+  else if (f7 > 0 && t7 > 0) { tone = '法人偏多'; tc = 'up'; }
+  else if (f7 < 0 && a.f > 0) { tone = '外資賣壓趨緩'; tc = ''; }
+  else if (f7 > 0 && a.f < 0) { tone = '外資轉賣，留意'; tc = ''; }
+  else { tone = '法人方向分歧'; tc = ''; }
+  const watch = f7 < 0 ? (a.f > 0 ? '外資今天轉買，觀察能不能連續 2–3 天買超，才算止賣。' : '觀察外資何時停止賣超（單日賣超縮小或轉買）。') : (a.f < 0 ? '外資今天轉賣，觀察是不是短線調節還是轉向。' : '觀察外資買超能不能延續、量是否放大。');
+  L.push(`<b>接下來看：</b>${watch}`);
+  const tn = $('mkTone'); tn.textContent = tone; tn.className = 'chip' + (tc === 'up' ? ' on' : tc === 'dn' ? ' bad' : '');
+  $('mkRead').innerHTML = L.map((x) => `<li>${x}</li>`).join('');
+  $('mkAiNote').textContent = key.value.trim() ? '' : '需要先在最下方設定 AI Key';
+}
+$('mkAiBtn').addEventListener('click', async () => {
+  if (!mkLast) return;
+  if (!key.value.trim()) { const box = $('setBox'); box.open = true; box.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => key.focus(), 400); return; }
+  const out = $('mkAiOut'), btn = $('mkAiBtn');
+  btn.disabled = true; out.hidden = false; out.textContent = 'AI 解讀中…';
+  const data = mkLast.map((r) => ({ 日期: r.day, 外資億: r.f, 投信億: r.t, 自營商自行買賣億: r.dS, 自營商避險億: r.dH, 合計億: r.tot, 加權指數: r.ix || null, 指數漲跌幅: r.ixc ?? null, 成交金額億: r.amt || null }));
+  const sys = '你是台股法人籌碼分析師。用繁體中文，根據使用者給的上市三大法人買賣超（億元）與加權指數資料，寫 200 字以內的解讀，分三小段並加粗標題：**今天重點**、**近 7 日趨勢**、**接下來觀察**。只根據資料說話，不要編造新聞或原因；可以提到季節性（例如 12 月投信作帳）但要說明是推測。不要給買賣建議。';
+  try { out.innerHTML = md(await callAi('上市三大法人近 7 個交易日資料（新到舊）：\n' + JSON.stringify(data), sys, 800)); }
+  catch (e) { out.textContent = 'AI 呼叫失敗：' + (e.message || e); }
+  finally { btn.disabled = false; }
+});
 async function loadMarket() {
   $('mkBox').hidden = false;
   try {
@@ -3049,7 +3126,7 @@ async function loadMarket() {
     while (out.length < 7 && tries < 16) {
       tries++;
       const wd = d.getDay();
-      if (wd !== 0 && wd !== 6) { const ds = twseDate(d); const v = await mkFetchDay(ds); if (v) out.push({ day: ds, ...v }); }
+      if (wd !== 0 && wd !== 6) { const ds = twseDate(d); const v = await mkFetchDay(ds); if (v) { const im = await mkIndex(ds); const x = im[ds]; out.push({ day: ds, ...v, ix: x?.ix, ixc: x && x.ix ? (x.chg / (x.ix - x.chg)) * 100 : 0, amt: x?.amt }); } }
       d.setDate(d.getDate() - 1);
     }
     if (!out.length) { $('mkSum').textContent = '大盤三大法人資料暫時抓不到。'; return; }
@@ -3057,11 +3134,12 @@ async function loadMarket() {
     const sg = (x) => `<span class="${cls(x)}">${x > 0 ? '+' : ''}${x.toFixed(2)}</span>`;
     const md = (ds) => `${Number(ds.slice(4, 6))}/${Number(ds.slice(6))}`;
     const a = out[0];
-    $('mkSum').innerHTML = `<b>大盤三大法人 ${md(a.day)}</b><span>外資 ${sg(a.f)}</span><span>投信 ${sg(a.t)}</span><span>自營商 ${sg(Math.round((a.dS + a.dH) * 100) / 100)}</span><span>合計 ${sg(a.tot)} 億</span><span class="more">近 7 日</span>`;
+    $('mkSum').innerHTML = `<b>大盤三大法人 ${md(a.day)}</b><span>外資 ${sg(a.f)}</span><span>投信 ${sg(a.t)}</span><span>自營商 ${sg(Math.round((a.dS + a.dH) * 100) / 100)}</span><span>合計 ${sg(a.tot)} 億</span><span class="more">近 7 日＋解讀</span>`;
     const sum = (k) => Math.round(out.reduce((x, r) => x + r[k], 0) * 100) / 100;
-    $('mkTbl').innerHTML = `<tr><th style="text-align:left">日期</th><th>外資</th><th>投信</th><th>自營商<small>自行買賣</small></th><th>自營商<small>避險</small></th><th>合計</th></tr>` +
-      out.map((r) => `<tr><td style="text-align:left">${md(r.day)}</td><td>${sg(r.f)}</td><td>${sg(r.t)}</td><td>${sg(r.dS)}</td><td>${sg(r.dH)}</td><td>${sg(r.tot)}</td></tr>`).join('') +
-      `<tr><td style="text-align:left"><b>7 日合計</b></td><td>${sg(sum('f'))}</td><td>${sg(sum('t'))}</td><td>${sg(sum('dS'))}</td><td>${sg(sum('dH'))}</td><td>${sg(sum('tot'))}</td></tr>`;
+    $('mkTbl').innerHTML = `<tr><th style="text-align:left">日期</th><th>外資</th><th>投信</th><th>自營商<small>自行買賣</small></th><th>自營商<small>避險</small></th><th>合計</th><th>加權指數</th></tr>` +
+      out.map((r) => `<tr><td style="text-align:left">${md(r.day)}</td><td>${sg(r.f)}</td><td>${sg(r.t)}</td><td>${sg(r.dS)}</td><td>${sg(r.dH)}</td><td>${sg(r.tot)}</td><td>${r.ix ? `${fmt(r.ix, 0)} <small class="${cls(r.ixc)}">${r.ixc > 0 ? '+' : ''}${r.ixc.toFixed(2)}%</small>` : '—'}</td></tr>`).join('') +
+      `<tr><td style="text-align:left"><b>7 日合計</b></td><td>${sg(sum('f'))}</td><td>${sg(sum('t'))}</td><td>${sg(sum('dS'))}</td><td>${sg(sum('dH'))}</td><td>${sg(sum('tot'))}</td><td>${out.at(-1)?.ix && out[0].ix ? (() => { const x = (out[0].ix / (out.at(-1).ix / (1 + out.at(-1).ixc / 100)) - 1) * 100; return `<small class="${cls(x)}">${x > 0 ? '+' : ''}${x.toFixed(2)}%</small>`; })() : ''}</td></tr>`;
+    mkLast = out; mkRead(out);
     const cut = twseDate(new Date(Date.now() - 30 * 86400000));
     Object.keys(localStorage).filter((k) => k.startsWith('tcr_bfi_') && k.slice(8) < cut).forEach((k) => localStorage.removeItem(k));
   } catch { $('mkSum').textContent = '大盤三大法人資料暫時抓不到（證交所連線失敗）。'; }
