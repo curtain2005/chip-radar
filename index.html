@@ -118,6 +118,48 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--acc);outline-offset
 .mkout{margin-top:10px;font-size:14.5px;line-height:1.75;background:var(--card);border-radius:12px;padding:8px 12px}
 .mkout h3{font-size:15px;margin:8px 0 2px}
 </style>
+<style>
+.hold details{padding:4px 12px 10px}.hold details:not([open]){padding-bottom:4px}.hold summary{padding:4px 2px;min-height:44px}.hold summary b{font-weight:700}
+.hbar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0}
+.hgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px}
+.hc{background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.hc.exit{border-color:var(--up)}.hc.near,.hc.check{border-color:#f59e0b}
+.hh{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.hh button{all:unset;cursor:pointer;font-weight:700;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hh button:focus-visible{outline:3px solid var(--acc);outline-offset:2px;border-radius:6px}
+.hst{flex:none;font-weight:700;font-size:14px;border-radius:8px;padding:3px 10px;background:var(--mist);color:light-dark(#046c40,#4ade80)}
+.exit .hst{background:#c81e2a;color:#fff}.near .hst,.check .hst{background:#f59e0b;color:#1c1300}.new .hst,.fail .hst{background:var(--line);color:var(--ink)}
+.hv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.hv span{display:block;font-size:13px;color:var(--mute)}.hv b{font:700 22px/1.25 "Space Grotesk","Noto Sans TC",sans-serif;font-variant-numeric:tabular-nums}
+.hv small{display:block;font-size:13px;color:var(--mute)}.hv .u,.hsum .u{color:var(--up)}.hv .d,.hsum .d{color:var(--dn)}
+.hc p{margin:0;font-size:14px;line-height:1.6}
+.hc .hm{font-size:13px;color:var(--mute)}
+.ha{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}.ha .sm{min-height:40px}
+.sm.warn{border-color:var(--up);color:var(--up)}
+#hDlg{border:1.5px solid var(--line);border-radius:18px;background:var(--bg);color:var(--ink);padding:18px;width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+#hDlg::backdrop{background:rgb(0 0 0/.5)}
+#hDlg h2{margin-bottom:10px}
+#hDlg form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+#hDlg label{display:grid;gap:4px;font-size:14px;color:var(--mute)}#hDlg .w{grid-column:1/-1}
+#hDlg input,#hDlg select{border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;width:100%}
+#hDlg .qy{display:grid;grid-template-columns:minmax(0,1fr) 4.6em;gap:6px}#hDlg .qy select{padding:0 6px}
+#hDlg .er{color:var(--up);font-size:14px;margin:0}
+#hDlg .ac{display:flex;gap:10px;justify-content:flex-end}
+</style>
+<div class="mk hold" id="holdBox"><details id="holdDet"><summary class="hsum" id="holdSum"><b>我的持股</b></summary>
+  <div class="hbar"><button type="button" class="sm" id="holdAdd">＋ 新增持股</button><button type="button" class="sm" id="holdRe">重新整理</button><span class="note" id="holdInfo"></span></div>
+  <div class="hgrid" id="holdList"></div>
+  <p class="note" style="margin:10px 0 2px">停損規則和短線交易計畫相同：買進後最高價 − 5 × ATR(14)，只升不降；還沒拉開前以初始停損為準。每天收盤後更新，隔天盤中碰到就算觸發。股價是最近一個交易日的收盤價，不是即時價；台股除權息與分割會自動還原。損益未扣手續費與交易稅。資料只存在這台裝置的瀏覽器，不會上傳，換裝置要重新輸入。</p>
+</details></div>
+<dialog id="hDlg" aria-labelledby="hTtl"><h2 id="hTtl">新增持股</h2><form id="hForm" method="dialog" novalidate>
+  <label class="w">股票<input id="hCode" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="代號或名稱，如 2330"></label>
+  <label>買進日<input id="hDate" type="date"></label>
+  <label>買進價<input id="hPrice" inputmode="decimal" placeholder="例如 2145"></label>
+  <label>數量<span class="qy"><input id="hQty" inputmode="numeric" placeholder="1"><select id="hUnit" aria-label="單位"><option value="1000">張</option><option value="1">股</option></select></span></label>
+  <label>初始停損（可不填）<input id="hStop" inputmode="decimal" placeholder="自動推算"></label>
+  <p class="note w" id="hHint" style="margin:0"></p><p class="er w" id="hErr" role="alert" hidden></p>
+  <div class="ac w"><button type="button" class="sm" id="hCancel">取消</button><button type="submit" class="go" id="hSave">儲存</button></div>
+</form></dialog>
 <div class="mk" id="mkBox" hidden><details id="mkDet"><summary id="mkSum">大盤三大法人載入中…</summary><div class="mkg"><div><div class="scroll"><table class="num" id="mkTbl"></table></div><p class="note" style="margin:6px 0 2px">上市股票三大法人買賣超金額（億元），資料來源：證交所「三大法人買賣金額統計表」與「每日市場成交資訊」，約下午 3 點後公布。外資含外資自營商。</p></div><div class="mkai"><h3>法人動向解讀 <span class="chip" id="mkTone"></span></h3><ul id="mkRead"></ul><div class="mkbtn"><button type="button" class="sm" id="mkAiBtn">讓 AI 解讀</button><span class="note" id="mkAiNote"></span></div><div class="mkout" id="mkAiOut" hidden></div></div></div></details></div>
 
 <style>
@@ -310,7 +352,7 @@ th:first-child,td:first-child{text-align:left}
         <label for="rpct">單筆最多虧損（%）<input id="rpct" inputmode="decimal" placeholder="1"></label>
         <div class="sizeout" id="sizeout">填入資金後，會依停損距離算出建議買幾張。</div>
       </div>
-      <button type="button" class="sm" id="planToChart" style="margin-top:12px">在 K 線圖上顯示這個計畫</button>
+      <div class="ha" style="margin-top:12px"><button type="button" class="sm" id="planToChart">在 K 線圖上顯示這個計畫</button><button type="button" class="sm" id="planToHold">已買進，加入我的持股</button></div>
     </div>
   </div>
   <p class="note">進場依支撐壓力與 ATR 推算；台股多一道「籌碼閘門」（外資與三大法人近 5 日都買超）。出場用移動停損（進場後最高價 − 5 ATR）。5 年（2021/12–2026/12）60 檔台股回測：合計 +69%（年化約 11%），舊的「停利 1 出一半」為 −4%；2022 空頭年 −2.3%（買進持有 −15.8%）。但仍落後同期買進持有（+164%），而且勝率只有約 24%，大多數交易是小賠、靠少數大賺撐起來，要能接受連續停損。回測不代表未來，非投資建議。</p>
@@ -2047,18 +2089,100 @@ function positionSize(plan, capital, riskPct, opts = {}) {
     const capUsd = capital / fx;
     const riskUsd = capUsd * (riskPct / 100);
     const shares = Math.max(0, Math.min(Math.floor(riskUsd / plan.riskPerShare), Math.floor(capUsd / plan.entry)));
-    return { riskAmount: Math.round(riskUsd * fx), riskUsd: Math.round(riskUsd), shares, costUsd: Math.round(shares * plan.entry), cost: Math.round(shares * plan.entry * fx), fx };
+    return { riskAmount: Math.round(riskUsd * fx), riskUsd: Math.round(riskUsd), shares, lossUsd: Math.round(shares * plan.riskPerShare), loss: Math.round(shares * plan.riskPerShare * fx), capped: Math.floor(capUsd / plan.entry) < Math.floor(riskUsd / plan.riskPerShare), costUsd: Math.round(shares * plan.entry), cost: Math.round(shares * plan.entry * fx), fx };
   }
   const riskAmount = capital * (riskPct / 100);
-  const perLot = plan.riskPerShare * 1000;
-  const lots = Math.floor(riskAmount / perLot);
-  const oddShares = Math.floor(riskAmount / plan.riskPerShare);
+  // 兩個上限取小的：① 打到停損的虧損不超過風險額度 ② 買進金額（含 0.1425% 手續費）不超過資金
+  const byRisk = Math.floor(riskAmount / plan.riskPerShare);
+  const byCash = Math.floor(capital / (plan.entry * 1.001425));
+  const maxShares = Math.max(0, Math.min(byRisk, byCash));
+  const lots = Math.floor(maxShares / 1000);
+  const shares = lots >= 1 ? lots * 1000 : maxShares; // 滿 1 張就取整張，不足 1 張用零股
   return {
     riskAmount: Math.round(riskAmount),
     lots,
-    shares: lots >= 1 ? lots * 1000 : Math.min(oddShares, Math.floor(capital / plan.entry)),
-    cost: Math.round((lots >= 1 ? lots * 1000 : Math.min(oddShares, Math.floor(capital / plan.entry))) * plan.entry),
+    shares,
+    cost: Math.round(shares * plan.entry),
+    loss: Math.round(shares * plan.riskPerShare),
+    capped: byCash < byRisk,
   };
+}
+
+/* ===== 我的持股：移動停損追蹤（純計算） =====
+ * 規則與回測的吊燈停損一致：
+ *  - 停損 = max(初始停損, 進場後最高價 − 5 × ATR14)，每天收盤後更新、隔天生效，只升不降
+ *  - 開盤價已低於停損 → 以開盤價觸發；盤中最低價碰到停損 → 以停損價觸發
+ *  - 買進當天的高低點可能發生在買進之前，所以當天只看收盤價
+ * 除權息／分割：把事件日以前的價格乘上「參考價 ÷ 前一日收盤」還原成現在的價位，避免除息被誤判成跌破。
+ */
+const HOLD_MULT = 5;
+const barDay = (b) => new Date(b.time * 1000).toISOString().slice(0, 10);
+function holdSnap(price, h) {
+  const t = h.market === 'US' ? 0.01 : /^00/.test(h.id) ? (price < 50 ? 0.01 : 0.05) : twTick(price); // ETF 升降單位和股票不同
+  return r2(Math.floor(price / t + 1e-6) * t);
+}
+function trackHolding(h, rawBars, events = []) {
+  if (!Array.isArray(rawBars) || rawBars.length < 2) return { state: 'fail', why: '抓不到股價資料' };
+  const start = h.from || h.date; // from：使用者按過「重新追蹤」的日期
+  const lastDay = barDay(rawBars.at(-1)), firstDay = barDay(rawBars[0]);
+  const evs = events.filter((e) => e.ratio > 0 && e.date <= lastDay);
+  const fac = (day) => evs.reduce((f, e) => (e.date > day ? f * e.ratio : f), 1);
+  const bars = rawBars.map((b) => { const f = fac(barDay(b)); return { d: barDay(b), time: b.time, open: b.open * f, high: b.high * f, low: b.low * f, close: b.close * f }; });
+  const cost = h.price * fac(h.date);
+  const close = bars.at(-1).close;
+  const atrAt = (i) => calcAtr(bars.slice(Math.max(0, i - 14), i + 1), 14);
+  const applied = evs.filter((e) => e.date > h.date).length;
+  const base = { close, date: lastDay, cost, applied };
+  const i0 = bars.findIndex((b) => b.d >= start);
+  if (i0 < 0) { // 買進日的收盤資料還沒出來
+    const a = atrAt(bars.length - 1);
+    const st = h.stop || h.price - HOLD_MULT * a;
+    return { ...base, state: 'new', stop: holdSnap(st, h), atr: a };
+  }
+  const clipped = start < firstDay;
+  let hi = h.from ? bars[i0].close : Math.max(cost, bars[i0].close), hiDay = bars[i0].d;
+  const init = h.stop ? h.stop * fac(start) : hi - HOLD_MULT * atrAt(i0);
+  let stop = init, trig = null, gap = null;
+  const lim = h.market === 'US' ? 0.4 : /^00/.test(h.id) ? 0.25 : 0.11; // 超過漲跌幅限制的跳空＝可能是減資等未還原事件
+  if (!h.from && bars[i0].close <= stop) trig = { date: bars[i0].d, price: bars[i0].close, stop };
+  if (!trig) stop = Math.max(stop, hi - HOLD_MULT * atrAt(i0));
+  for (let i = i0 + 1; i < bars.length; i++) {
+    const b = bars[i], g = b.open / bars[i - 1].close - 1;
+    if (Math.abs(g) > lim) { gap = { date: b.d, pct: g * 100 }; break; }
+    if (trig) continue;
+    if (b.open <= stop) { trig = { date: b.d, price: b.open, stop }; continue; }
+    if (b.low <= stop) { trig = { date: b.d, price: stop, stop }; continue; }
+    if (b.high > hi) { hi = b.high; hiDay = b.d; }
+    stop = Math.max(stop, hi - HOLD_MULT * atrAt(i));
+  }
+  // 歷史事件用「當天實際看到的價格」顯示，才對得上看盤軟體；計算仍用還原價
+  if (trig) { const f = fac(trig.date); trig.rawPrice = r2(trig.price / f); trig.rawStop = holdSnap(trig.stop / f, h); }
+  const atr = atrAt(bars.length - 1);
+  const pct = (close / cost - 1) * 100;
+  const shown = holdSnap(stop, h);
+  return {
+    ...base, atr, hi, hiDay, hiAdj: fac(hiDay) !== 1, init: holdSnap(init, h), stop: shown, moved: stop > init + 1e-9, trig, gap, clipped, firstDay,
+    pct, pnl: h.price * h.qty * (pct / 100), days: bars.length - 1 - i0,
+    distPct: (shown / close - 1) * 100,
+    moveAt: init + HOLD_MULT * atr, // 最高價要超過這裡，停損才開始往上移
+    evenAt: cost + HOLD_MULT * atr, // 最高價到這裡，停損才會到成本
+    locked: shown >= cost,
+    state: gap ? 'check' : trig ? 'exit' : close - stop <= atr ? 'near' : 'hold',
+  };
+}
+/** 依買進前一天的 K 線推算初始停損（與短線交易計畫同一套公式，不偷看買進後的資料） */
+function autoStop(bars, date, price, market) {
+  if (!Array.isArray(bars) || !(price > 0) || !date) return null;
+  const k = bars.findIndex((b) => barDay(b) >= date);
+  const hist = bars.slice(0, k < 0 ? bars.length : k).slice(-250);
+  if (hist.length < 30) return null;
+  const pl = computeTradePlan(hist, computeKeyLevels(hist), null, { market });
+  if (pl.error) return null;
+  for (const n of [pl.recommended, '拉回買', '突破買']) {
+    const st = n && pl.plans[n]?.stop;
+    if (st && price - st >= 0.5 * pl.atr14) return { stop: st, from: n }; // 離買進價不到半個 ATR 太容易被掃到，不採用
+  }
+  return null;
 }
 
 const { fetchUsChips, fetchUsFinancials } = (() => {
@@ -2485,6 +2609,7 @@ function drawLines() {
   priceLines.forEach((p) => candle.removePriceLine(p)); priceLines = [];
   if (riverMode !== 'off') return; // 河流圖開啟時不畫計畫／支撐壓力線，避免太亂
   if (lineMode === 'off') return;
+  holdLines();
   const pl = curPlan?.plans?.[planKind];
   if (lineMode === 'plan' && pl) {
     [['tp2', '壓力2', 1, 2], ['tp1', '壓力1', 1, 2], ['entry', '進場', 2, 0], ['stop', '初始停損', 2, 0]].forEach(([k, t, w, st]) =>
@@ -2518,13 +2643,14 @@ function renderSize() {
     const fx = usdTwd?.rate;
     const z = positionSize(pl, cap, rp, { market: 'US', fx });
     out.innerHTML = z.shares >= 1
-      ? `建議買 <b>${esc(fmt(z.shares))} 股</b>，約需 $${esc(fmt(z.costUsd))}（約 NT$${esc(fmt(z.cost))}）；打到停損最多虧 $${esc(fmt(z.riskUsd))}（約 NT$${esc(fmt(z.riskAmount))}，資金的 ${esc(rp)}%）。<br><small class="note">匯率 ${esc(fx ? fx.toFixed(2) : '—')}（台銀即期賣出 ${esc(usdTwd?.date || '')}）；複委託另有手續費與匯差。</small>`
+      ? `建議買 <b>${esc(fmt(z.shares))} 股</b>，約需 $${esc(fmt(z.costUsd))}（約 NT$${esc(fmt(z.cost))}）；打到停損約虧 $${esc(fmt(z.lossUsd))}（約 NT$${esc(fmt(z.loss))}，資金的 ${esc(r2p(z.loss / cap * 100))}%）。${z.capped ? '股數受資金限制，已買到上限。' : ''}<br><small class="note">匯率 ${esc(fx ? fx.toFixed(2) : '—')}（台銀即期賣出 ${esc(usdTwd?.date || '')}）；複委託另有手續費與匯差。</small>`
       : `以這個停損距離，${esc(fmt(cap))} 元資金的 ${esc(rp)}% 風險不夠買 1 股，可提高資金或風險比例。`;
     return;
   }
   const z = positionSize(pl, cap, rp);
+  if (z.shares < 1) { out.textContent = `以這個停損距離，${fmt(cap)} 元資金的 ${rp}% 風險不夠買 1 股，可提高資金或風險比例。`; return; }
   const qty = z.lots >= 1 ? `<b>${esc(fmt(z.lots))} 張</b>` : `<b>${esc(fmt(z.shares))} 股零股</b>（不足 1 張）`;
-  out.innerHTML = `建議買 ${qty}，約需 ${esc(fmt(z.cost))} 元；打到停損最多虧 ${esc(fmt(z.riskAmount))} 元（資金的 ${esc(rp)}%）。`;
+  out.innerHTML = `建議買 ${qty}，約需 ${esc(fmt(z.cost))} 元；打到停損約虧 ${esc(fmt(z.loss))} 元（資金的 ${esc(r2p(z.loss / cap * 100))}%）。${z.capped ? `<br><small class="note">照 ${esc(rp)}% 風險可以買更多，但會超過資金，所以以資金為上限。</small>` : ''}`;
 }
 ['cap', 'rpct'].forEach((k) => $(k).addEventListener('input', () => { LS.set(k, $(k).value); renderSize(); }));
 $('pseg').addEventListener('click', (e) => { const b = e.target.closest('button[data-k]'); if (!b) return; planKind = b.dataset.k; renderPlan(); });
@@ -2778,6 +2904,231 @@ $('wlScan').addEventListener('click', () => {
 document.addEventListener('click', (e) => { if (e.target.id === 'starBtn') toggleWatch(); });
 
 
+/* ---------- 我的持股 ---------- */
+let curKey = '';
+const holdRes = new Map(), holdBars = new Map();
+let holdBusy = false, holdEditing = null, hStopTouched = false;
+function holdList() { try { const a = JSON.parse(LS.get('hold') || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } }
+/** 持股是使用者自己的資料，存不進去要說，不能默默失敗；空間不足先清掉可重抓的全市場快取 */
+function holdSave(list) {
+  const v = JSON.stringify(list);
+  LS.set('hold', v);
+  if (LS.get('hold') !== v) {
+    try { Object.keys(localStorage).filter((k) => k.startsWith('tcr_twse_')).forEach((k) => localStorage.removeItem(k)); } catch {}
+    LS.set('hold', v);
+  }
+  const ok = LS.get('hold') === v;
+  renderHolds(); drawLines();
+  if (!ok) $('holdInfo').textContent = '⚠ 這個瀏覽器存不了資料（可能是無痕模式或空間不足），關掉後持股會不見。';
+  return ok;
+}
+const todayStr = () => dstr(0);
+const mdy = (d) => (d ? d.slice(5).replace('-', '/') : '');
+const pcs = (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`;
+/** 除權息（每檔一天抓一次）與股票分割（全市場一次抓完），都存在本機避免重複查詢 */
+const evtWait = new Map(); // 同時查多檔時，同一份資料只抓一次
+async function holdEvents(id) {
+  const tok = window.__tokenGetter(), day = todayStr();
+  const daily = (k, ds, sid) => { if (!evtWait.has(k)) evtWait.set(k, load(k, ds, sid).finally(() => evtWait.delete(k))); return evtWait.get(k); };
+  const load = async (k, ds, sid) => {
+    try { const c = JSON.parse(LS.get(k) || 'null'); if (c?.day === day) return c.rows; } catch {}
+    const rows = (await fetchDataset(ds, sid, dstr(430), tok)).filter((r) => Number(r.before_price) > 0 && Number(r.after_price) > 0)
+      .map((r) => ({ id: r.stock_id, date: r.date, ratio: Number(r.after_price) / Number(r.before_price) }));
+    LS.set(k, JSON.stringify({ day, rows }));
+    return rows;
+  };
+  const [dv, sp] = await Promise.all([daily('evt_' + id, 'TaiwanStockDividendResult', id), daily('evt_split', 'TaiwanStockSplitPrice', '')]);
+  return [...dv, ...sp.filter((r) => r.id === id)];
+}
+async function holdData(id, market, force) {
+  const k = market + id, hit = holdBars.get(k);
+  if (hit && !force && Date.now() - hit.at < 600000) return hit;
+  const bars = market === 'US' ? await fetchUsBars(id) : await fetchBars(id);
+  let events = [], evtFail = false;
+  if (market === 'TW') { try { events = await holdEvents(id); } catch { evtFail = true; } }
+  const rec = { bars, events, evtFail, at: Date.now() };
+  if (bars.length) holdBars.set(k, rec);
+  return rec;
+}
+async function loadHolds(force = false) {
+  if (holdBusy) return;
+  const list = holdList(); if (!list.length) return;
+  holdBusy = true; $('holdRe').disabled = true;
+  try {
+    const keys = [...new Set(list.map((h) => h.market + '|' + h.id))];
+    for (let i = 0; i < keys.length; i += 3) {
+      await Promise.all(keys.slice(i, i + 3).map(async (k) => {
+        const [market, id] = k.split('|');
+        let d = null, err = '';
+        try { d = await holdData(id, market, force); } catch (e) { err = /HTTP 40[23]|HTTP 429|upper limit/i.test(String(e.message || e)) ? 'FinMind 查詢次數用完，請稍後再按「重新整理」' : '抓不到股價資料，請稍後再按「重新整理」'; }
+        for (const h of holdList().filter((x) => x.id === id && x.market === market)) holdRes.set(h.uid, d ? { ...trackHolding(h, d.bars, d.events), evtFail: d.evtFail } : { state: 'fail', why: err });
+      }));
+      renderHolds();
+    }
+    drawLines();
+  } finally { holdBusy = false; $('holdRe').disabled = false; renderHolds(); }
+}
+const HOLD_ST = { hold: '續抱', near: '接近停損', exit: '該出場', check: '需確認', new: '等收盤資料', fail: '讀取失敗' };
+const HOLD_ORD = { exit: 0, check: 1, near: 2, hold: 3, new: 4, fail: 5 };
+function holdText(h, r) {
+  const f = (x) => fmt(x, 2);
+  if (r.state === 'fail') return r.why;
+  if (r.state === 'new') return `${mdy(h.from || h.date)} 的收盤資料還沒公布，先以 ${f(r.stop)} 當停損。`;
+  if (r.state === 'check') return `${mdy(r.gap.date)} 開盤跳動 ${pcs(r.gap.pct)}，超過正常漲跌幅，可能是減資或其他調整，停損算不準。確認後可按「重新追蹤」。`;
+  if (r.state === 'exit') return `${mdy(r.trig.date)} 跌破停損 ${f(r.trig.rawStop)}，照規則當天就該以約 ${f(r.trig.rawPrice)} 出場（損益 ${pcs((r.trig.price / r.cost - 1) * 100)}）。`;
+  if (!r.moved) return `還在初始停損。最高價超過 ${f(r.moveAt)} 後，停損才會開始往上移。`;
+  return `最高 ${f(r.hi)}（${mdy(r.hiDay)}${r.hiAdj ? '，已還原除權息' : ''}），停損已上移。` + (r.locked ? '停損已不低於成本，除非跳空，出場不會賠價差。' : `最高價到 ${f(r.evenAt)} 時，停損會移到成本。`);
+}
+function renderHolds() {
+  const list = holdList();
+  const rows = list.map((h) => ({ h, r: holdRes.get(h.uid) })).sort((a, b) => (HOLD_ORD[a.r?.state] ?? 9) - (HOLD_ORD[b.r?.state] ?? 9));
+  const parts = ['<b>我的持股</b>'];
+  if (!list.length) parts.push('<span class="note">記下買進價，每天自動算停損、提示續抱或出場</span>');
+  else {
+    parts.push(`<span>${list.length} 筆</span>`);
+    for (const [m, cur] of [['TW', '元'], ['US', '美元']]) {
+      const g = rows.filter((x) => x.h.market === m && x.r?.pnl != null);
+      if (!g.length) continue;
+      const pnl = g.reduce((s, x) => s + x.r.pnl, 0), inv = g.reduce((s, x) => s + x.h.price * x.h.qty, 0);
+      parts.push(`<span>${m === 'US' ? '美股' : '台股'}損益 <b class="num ${pnl > 0 ? 'u' : pnl < 0 ? 'd' : ''}">${esc(sgn(Math.round(pnl)))} ${cur}（${esc(pcs(pnl / inv * 100))}）</b></span>`);
+    }
+    const n = (s) => rows.filter((x) => x.r?.state === s).length;
+    if (n('exit')) parts.push(`<span class="chip bad">${n('exit')} 筆該出場</span>`);
+    if (n('check')) parts.push(`<span class="chip bad">${n('check')} 筆需確認</span>`);
+    if (n('near')) parts.push(`<span class="chip">${n('near')} 筆接近停損</span>`);
+  }
+  $('holdSum').innerHTML = parts.join('');
+  $('holdRe').hidden = !list.length;
+  const dts = [...new Set(rows.filter((x) => x.r?.date).map((x) => x.r.date))].sort();
+  $('holdInfo').textContent = holdBusy ? '更新中…' : dts.length ? `資料日 ${dts.map(mdy).join('、')}` : '';
+  $('holdList').innerHTML = rows.map(({ h, r }) => {
+    const us = h.market === 'US', q = !us && h.qty % 1000 === 0 ? `${fmt(h.qty / 1000)} 張` : `${fmt(h.qty)} 股`;
+    const c = (v) => (v > 0 ? 'u' : v < 0 ? 'd' : '');
+    const num = r && r.state !== 'fail';
+    const pnl = num && r.pnl != null ? `<small class="${c(r.pct)}">${esc(pcs(r.pct))}　${esc(sgn(Math.round(r.pnl)))} ${us ? '美元' : '元'}${r.applied ? '（含除權息）' : ''}</small>` : '';
+    const notes = [`${h.date.replace(/-/g, '/')} 買進 ${fmt(h.price, 2)} × ${q}`];
+    if (num && r.days != null) notes.push(h.from ? `${mdy(h.from)} 起重新追蹤` : `已過 ${r.days} 個交易日`);
+    if (num && r.applied) notes.push(`期間除權息或分割 ${r.applied} 次，還原成本 ${fmt(r.cost, 2)}`);
+    if (num && r.clipped) notes.push(`買進日太早，最高價只從 ${r.firstDay.replace(/-/g, '/')} 起算`);
+    if (num && r.evtFail) notes.push('這次抓不到除權息資料，停損可能不準');
+    return `<div class="hc ${r?.state || 'new'}" data-u="${esc(h.uid)}">
+      <div class="hh"><button type="button" data-a="view">${esc(h.id.replace('-', '.'))} ${esc(h.name || '')}</button><span class="hst">${esc(r ? HOLD_ST[r.state] : '計算中…')}</span></div>
+      ${num ? `<div class="hv"><div><span>收盤價</span><b>${esc(fmt(r.close, 2))}</b>${pnl}</div><div><span>${r.state === 'exit' ? '當時的停損價' : '現在停損價'}</span><b>${r.state === 'check' ? '—' : esc(fmt(r.state === 'exit' ? r.trig.rawStop : r.stop, 2))}</b>${r.distPct != null && (r.state === 'hold' || r.state === 'near') ? `<small>再跌 ${esc(Math.abs(r.distPct).toFixed(1))}% 觸發</small>` : ''}</div></div>` : ''}
+      ${r ? `<p>${esc(holdText(h, r))}</p>` : ''}
+      <p class="hm">${esc(notes.join('・'))}</p>
+      <div class="ha"><button type="button" class="sm" data-a="edit">編輯</button>${r?.state === 'exit' || r?.state === 'check' ? '<button type="button" class="sm" data-a="re">還沒賣，重新追蹤</button>' : ''}<button type="button" class="sm" data-a="rm">移除</button></div>
+    </div>`;
+  }).join('');
+}
+/** K 線圖上畫出這檔持股的成本與停損（由 drawLines 呼叫，跟著一起清除） */
+function holdLines() {
+  if (!candle) return;
+  for (const h of holdList()) {
+    if (h.market + h.id !== curKey) continue;
+    const r = holdRes.get(h.uid); if (!r || r.state === 'fail' || r.state === 'check') continue;
+    priceLines.push(candle.createPriceLine({ price: r2p(r.cost * 10) / 10, color: '#64748b', lineWidth: 1, lineStyle: 1, axisLabelVisible: true, title: '我的成本' }));
+    priceLines.push(candle.createPriceLine({ price: r.stop, color: '#db2777', lineWidth: 2, lineStyle: 0, axisLabelVisible: true, title: r.state === 'exit' ? '已跌破停損' : '我的停損' }));
+  }
+}
+$('holdRe').addEventListener('click', () => loadHolds(true));
+$('holdAdd').addEventListener('click', () => holdOpen({}));
+$('holdList').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const uid = b.closest('.hc').dataset.u, h = holdList().find((x) => x.uid === uid); if (!h) return;
+  const a = b.dataset.a;
+  if (a === 'view') { $('code').value = h.id; run(h.id); document.querySelector('.chartwrap').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  if (a === 'edit') holdOpen(h, uid);
+  if (a === 'rm' || a === 're') { // 按第二下才執行，避免誤觸
+    if (!b.dataset.sure) {
+      const t = b.textContent; b.dataset.sure = '1'; b.classList.add('warn'); b.textContent = a === 'rm' ? '再按一次移除' : '停損會放寬，再按一次確認';
+      setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.classList.remove('warn'); b.textContent = t; } }, 4000);
+      return;
+    }
+    if (a === 'rm') { holdRes.delete(uid); holdSave(holdList().filter((x) => x.uid !== uid)); return; }
+    const last1 = holdBars.get(h.market + h.id)?.bars.at(-1); if (!last1) return;
+    const list = holdList(), x = list.find((y) => y.uid === uid);
+    x.from = barDay(last1); x.stop = null; holdRecalc(x); holdSave(list);
+  }
+});
+function holdRecalc(h) { const d = holdBars.get(h.market + h.id); if (d) holdRes.set(h.uid, { ...trackHolding(h, d.bars, d.events), evtFail: d.evtFail }); }
+
+/* 新增／編輯表單 */
+const hNum = (id) => { const v = String($(id).value).replace(/[,\s]/g, ''); return v ? Number(v) : NaN; };
+function hError(t) { $('hErr').hidden = !t; $('hErr').textContent = t || ''; }
+function holdOpen(h, uid = null) {
+  holdEditing = uid; hStopTouched = !!h.stop; hError('');
+  $('hTtl').textContent = uid ? '編輯持股' : '新增持股';
+  const us = h.market === 'US';
+  $('hCode').value = h.id ? `${h.id.replace('-', '.')}${h.name ? ' ' + h.name : ''}` : '';
+  $('hCode').dataset.id = h.id || ''; $('hCode').dataset.m = h.market || ''; $('hCode').dataset.name = h.name || '';
+  $('hCode').readOnly = !!h.id;
+  $('hDate').max = todayStr(); $('hDate').value = h.date || todayStr();
+  $('hPrice').value = h.price || '';
+  $('hUnit').value = us || (h.qty && h.qty % 1000) ? '1' : '1000'; $('hUnit').disabled = us;
+  $('hQty').value = h.qty ? h.qty / Number($('hUnit').value) : '';
+  $('hStop').value = h.stop || '';
+  $('hDlg').showModal(); hHint();
+}
+async function hResolve() {
+  const el = $('hCode');
+  if (el.dataset.id) return { id: el.dataset.id, market: el.dataset.m, name: el.dataset.name };
+  if (!el.value.trim()) return null;
+  await ensureIndex();
+  const p = resolveTerm(el.value.trim()); if (!p) return null;
+  const hit = searchStocks(p.id, 1)[0];
+  return { ...p, name: hit && hit.id === p.id ? String(hit.name).split(' · ')[0].slice(0, 12) : '' };
+}
+let hSeq = 0;
+/** 依買進日與價格自動帶入初始停損；使用者自己改過就不覆蓋 */
+async function hHint() {
+  const seq = ++hSeq, el = $('hHint'), price = hNum('hPrice'), date = $('hDate').value;
+  const s = await hResolve(); if (seq !== hSeq) return;
+  if (s) { const us = s.market === 'US'; $('hUnit').disabled = us; if (us) $('hUnit').value = '1'; }
+  if (!s || !(price > 0) || !date) { el.textContent = '填好股票、買進日和價格後，會用買進前的支撐推算初始停損。'; return; }
+  const ed = holdList().find((x) => x.uid === holdEditing);
+  if (ed?.from && !hStopTouched && ed.date === date && ed.price === price) { el.textContent = `已從 ${mdy(ed.from)} 重新追蹤，停損由當天收盤價往下算。改日期、價格或停損會從買進日重算。`; return; }
+  if (hStopTouched) { el.textContent = `${s.name || s.id}：使用你填的初始停損。清空就會改成自動推算。`; return; }
+  el.textContent = '推算初始停損中…';
+  let a = null; try { a = autoStop((await holdData(s.id, s.market)).bars, date, price, s.market); } catch {}
+  if (seq !== hSeq || hStopTouched) return;
+  $('hStop').value = a ? a.stop : '';
+  el.textContent = a ? `${s.name || s.id}：依買進前的 K 線推算停損 ${fmt(a.stop, 2)}（比買進價低 ${((1 - a.stop / price) * 100).toFixed(1)}%），可以自己改。` : `${s.name || s.id}：買進價下方沒有距離合適的支撐，會直接用「買進價 − 5 × ATR」當停損。`;
+}
+let hTimer = 0; const hLater = () => { clearTimeout(hTimer); hTimer = setTimeout(hHint, 450); };
+['hCode', 'hDate', 'hPrice'].forEach((k) => $(k).addEventListener('input', hLater));
+$('hStop').addEventListener('input', () => { hStopTouched = !!$('hStop').value.trim(); hLater(); });
+$('hCancel').addEventListener('click', () => $('hDlg').close());
+$('hForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('hSave'); if (btn.disabled) return; btn.disabled = true;
+  try {
+    const s = await hResolve(), date = $('hDate').value, price = hNum('hPrice'), n = hNum('hQty'), qty = Math.round(n * Number($('hUnit').value)), stop = hNum('hStop');
+    if (!s) return hError('找不到這檔股票，請輸入代號或名稱。');
+    if (!date || date > todayStr()) return hError('買進日不能空白，也不能是未來的日期。');
+    if (!(price > 0)) return hError('請填買進價。');
+    if (!(qty >= 1)) return hError('請填數量。');
+    if ($('hStop').value.trim() && !(stop > 0)) return hError('初始停損要填數字，或留空自動推算。');
+    if (stop >= price) return hError('初始停損要低於買進價。');
+    const list = holdList(), old = list.find((x) => x.uid === holdEditing);
+    const h = { uid: old?.uid || Date.now().toString(36) + Math.random().toString(36).slice(2, 6), id: s.id, market: s.market, name: s.name || '', date, price, qty, stop: stop > 0 ? stop : null };
+    // 只改數量時保留「重新追蹤」；日期、價格或停損有改就從買進日重算
+    if (old?.from && old.date === date && old.price === price && (old.stop || null) === h.stop) h.from = old.from;
+    if (old) list[list.indexOf(old)] = h; else list.push(h);
+    holdRes.delete(h.uid); holdRecalc(h); $('hDlg').close(); $('holdDet').open = true; holdSave(list);
+    if (!holdRes.has(h.uid)) loadHolds();
+    $('holdBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } finally { btn.disabled = false; }
+});
+const lastName = () => (last.market === 'US' ? US_ZH[last.id]?.split(' ')[0] || last.chips.name || '' : last.chips.name || '').slice(0, 12);
+document.addEventListener('click', (e) => { if (e.target.id === 'holdBtn' && last) holdOpen({ id: last.id, market: last.market, name: lastName() }); });
+$('planToHold').addEventListener('click', () => {
+  if (!last) return;
+  const pl = curPlan?.plans?.[planKind], cap = Number(String($('cap').value).replace(/[,\s]/g, '')), rp = Number($('rpct').value);
+  const z = pl && cap > 0 && rp > 0 ? positionSize(pl, cap, rp, last.market === 'US' ? { market: 'US', fx: usdTwd?.rate } : {}) : null;
+  holdOpen({ id: last.id, market: last.market, name: lastName(), price: pl?.entry, stop: pl?.stop, qty: z?.shares || 0 });
+});
+
+
 /* ---------- 法人吸籌篩選（證交所全市場資料） ---------- */
 const ACC = {
   W: 20,
@@ -2995,8 +3346,8 @@ function renderFc() {
   if (r.lo && r.days < 5) t = `外資持股比例目前就在近一年的最低點附近（${r.lo.ratio}%），還沒開始回補，成本參考性低。`;
   else if (!r.avgCost) t = `這段期間外資淨賣出 ${fmt(-r.net)} 張，是在出貨不是在建倉，所以沒有「新持股成本」可算。外資這段時間的買進均價 ${fmt(r.buyVwap, 2)}、賣出均價 ${fmt(r.sellVwap, 2)}，股價${dp >= 0 ? '高於' : '低於'}買進均價 ${Math.abs(dp)}%；要等外資轉為淨買，成本線才有意義，可以切到較短的期間或「持股最低起」看看。`;
   else if (r.diffPct >= 15) t = `股價高於外資成本 ${r.diffPct}%，外資帳上獲利不少，要留意獲利了結的賣壓。`;
-  else if (r.diffPct >= 0) t = `股價在外資成本上方 ${r.diffPct}%，外資小賺；股價若拉回到成本 ${fmt(r.avgCost, 2)} 附近，外資通常會想守住，常被當成支撐參考。`;
-  else if (r.diffPct > -10) t = `股價低於外資成本 ${Math.abs(r.diffPct)}%，外資目前套牢；反彈到成本 ${fmt(r.avgCost, 2)} 附近時，可能出現解套賣壓。`;
+  else if (r.diffPct >= 0) t = `股價在外資成本上方 ${r.diffPct}%，外資小賺。回測中，股價在外資成本上下 5% 以內時，後續表現和全部股票一樣，成本線沒有支撐效果，不要只因為拉回到 ${fmt(r.avgCost, 2)} 附近就買。`;
+  else if (r.diffPct > -10) t = `股價低於外資成本 ${Math.abs(r.diffPct)}%，外資目前套牢。回測中，跌破成本 0–10% 沒有優勢；要低於 20 日成本 10% 以上，後續勝率才明顯提高。`;
   else t = `股價已經比外資成本低 ${Math.abs(r.diffPct)}%，外資套牢較深，要看外資是停損賣出還是攤平加碼。`;
   if (r.lo && r.days >= 5) t += ` 從外資持股最低的 ${md(r.lo.date)} 起算，等於看「這波外資回補」的平均成本。`;
   const sig = fcSignal(c, curBars);
@@ -3406,7 +3757,7 @@ async function run(code) {
   $('go').disabled = true; st.className = 'status'; st.textContent = market === 'US' ? `正在抓取美股 ${id} 的 K 線…` : `正在抓取 ${id} 的 K 線與籌碼資料…`;
   try {
     const { bars, chips, levels } = await loadStock(id, market);
-    applyMarketUi(market);
+    applyMarketUi(market); curKey = market + id;
     drawChart(bars, levels, chips.series);
     const usOk = market === 'US' && chips.us && !chips.us.error;
     if (market === 'TW') { renderScore(chips); renderData(chips, levels); renderIp(chips); renderLT(chips); }
@@ -3426,7 +3777,7 @@ async function run(code) {
     if (market === 'TW') renderVal(); drawRiver();
     renderFc(); i3Sel = -1; renderI3();
     $('askAi').disabled = false; refreshChips();
-    $('meta').insertAdjacentHTML('beforeend', '<button type="button" class="star" id="starBtn"></button>'); drawStar();
+    $('meta').insertAdjacentHTML('beforeend', '<button type="button" class="star" id="starBtn"></button><button type="button" class="star" id="holdBtn">＋ 加入持股</button>'); drawStar();
     LS.set('lastCode', id);
     pushRecent(id, market, market === 'US' ? (US_ZH[id]?.split(' ')[0] || chips.name) : chips.name);
     codeIn.value = id.replace('-', '.');
@@ -3593,7 +3944,7 @@ $('askAi').addEventListener('click', async () => {
 
 /* ---------- 開啟時 ---------- */
 const fromHash = (location.hash.match(/^#s([0-9A-Za-z\-]{1,10})$/) || [])[1];
-renderRecent(); renderWatch(); loadQuotes(); loadMarket();
+renderRecent(); renderWatch(); renderHolds(); loadHolds(); loadQuotes(); loadMarket();
 const startCode = fromHash || LS.get('lastCode');
 window.addEventListener('hashchange', () => { const h = (location.hash.match(/^#s([0-9A-Za-z\-]{1,10})$/) || [])[1]; if (h && h.toUpperCase() !== String(last?.id || '').toUpperCase()) { $('code').value = h; run(h); } });
 if (startCode) { $('code').value = startCode; run(startCode); }
